@@ -16,7 +16,7 @@
 -keep class com.google.gson.JsonDeserializer { *; }
 
 # Jsoup
--keep class org.jsoup.** { *; }
+-dontwarn org.jsoup.**
 
 # WorkManager
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }

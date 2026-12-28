@@ -71,7 +71,6 @@ object ScheduleParser {
                     if (discipline.isEmpty()) continue
 
                     val subgroup = item.optCleanString("subgroup")
-                    val subject = if (subgroup.isNotEmpty()) "$discipline ($subgroup)" else discipline
 
                     val coupleStr = item.optCleanString("couple").replace(nonDigitRegex, "")
                     val lessonNumber = coupleStr.toIntOrNull() ?: (lIdx + 1)
@@ -90,10 +89,11 @@ object ScheduleParser {
                             lessonNumber = lessonNumber,
                             startTime = startT,
                             endTime = endT,
-                            subject = subject,
+                            subject = discipline,
                             teacher = teacher,
                             classroom = classroom,
-                            type = type
+                            type = type,
+                            subgroup = subgroup
                         )
                     )
                 } catch (e: Exception) {
@@ -141,7 +141,6 @@ object ScheduleParser {
                 if (subjectBase.isEmpty()) continue
 
                 val subgroup = item.optCleanString("subgroup")
-                val subject = if (subgroup.isNotEmpty()) "$subjectBase ($subgroup)" else subjectBase
 
                 val numStr = item.optCleanString("number").replace(nonDigitRegex, "")
                 val num = numStr.toIntOrNull() ?: 1
@@ -160,10 +159,11 @@ object ScheduleParser {
                         lessonNumber = num,
                         startTime = startT,
                         endTime = endT,
-                        subject = subject,
+                        subject = subjectBase,
                         teacher = teacher,
                         classroom = classroom,
-                        type = type
+                        type = type,
+                        subgroup = subgroup
                     )
                 )
             } catch (e: Exception) {

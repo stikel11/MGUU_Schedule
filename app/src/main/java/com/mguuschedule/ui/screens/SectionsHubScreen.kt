@@ -59,7 +59,19 @@ fun SectionsScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val isMoodleConnected = remember {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumeTrigger by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                resumeTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isMoodleConnected = remember(resumeTrigger) {
         com.mguuschedule.repository.MoodleRepository.hasSavedSession(context)
     }
 
@@ -67,22 +79,25 @@ fun SectionsScreen(
         addonSummaries.values.sumOf { it.materials.size }
     }
     val totalSubjectsCount = remember(allLessons) {
-        allLessons.map { it.title.trim() }.filter { it.isNotEmpty() }.distinct().size
+        allLessons.map { it.rawSubject.trim() }.filter { it.isNotEmpty() }.distinct().size
     }
 
     val attendancePrefs = remember {
         context.getSharedPreferences("attendance_tracker_prefs", Context.MODE_PRIVATE)
     }
-    val pastLessons = remember(allLessons) {
+    val pastLessons = remember(allLessons, resumeTrigger) {
         val today = LocalDate.now()
         allLessons.filter { !it.date.isAfter(today) }.ifEmpty { allLessons }
     }
-    val attendancePercent = remember(pastLessons, attendancePrefs) {
+    val attendancePercent = remember(pastLessons, attendancePrefs, resumeTrigger) {
         if (pastLessons.isEmpty()) 100
         else {
             val attended = pastLessons.count { lesson ->
-                val key = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-                attendancePrefs.getBoolean(key, true)
+                if (attendancePrefs.contains(lesson.lessonKey)) {
+                    attendancePrefs.getBoolean(lesson.lessonKey, true)
+                } else {
+                    attendancePrefs.getBoolean(lesson.legacyLessonKey, true)
+                }
             }
             ((attended.toFloat() / pastLessons.size) * 100f).roundToInt()
         }
@@ -349,7 +364,7 @@ fun CurriculumScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     val disciplines = remember(allLessons, subjectsFromRating, controlPointsMap) {
-        val groupedLessons = allLessons.groupBy { it.title.trim() }
+        val groupedLessons = allLessons.groupBy { it.rawSubject.trim() }
         val allTitles = (groupedLessons.keys + subjectsFromRating.map { it.title.trim() })
             .filter { it.isNotBlank() }
             .distinct()
@@ -635,7 +650,12 @@ fun MaterialsHubScreen(
     }
 
     val lessonByKey = remember(allLessons) {
-        allLessons.associateBy { "${it.date}_${it.number}_${it.startTime}" }
+        HashMap<String, Lesson>(allLessons.size * 2).apply {
+            allLessons.forEach { lesson ->
+                put(lesson.lessonKey, lesson)
+                putIfAbsent(lesson.legacyLessonKey, lesson)
+            }
+        }
     }
 
     val groupedBySubject = remember(addonSummaries, lessonByKey, sortNewestFirst, searchQuery) {
@@ -834,12 +854,7 @@ fun MaterialsHubScreen(
 
                                     Surface(
                                         onClick = {
-                                            runCatching {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(mat.uriOrUrl)).apply {
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                }
-                                                context.startActivity(intent)
-                                            }
+                                            com.mguuschedule.util.MaterialOpenHelper.openMaterial(context, mat)
                                         },
                                         shape = RoundedCornerShape(16.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -929,14 +944,15 @@ fun AttendanceScreen(
     }
 
     fun isLessonAttended(lesson: Lesson): Boolean {
-        val key = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-        return prefs.getBoolean(key, true)
+        if (prefs.contains(lesson.lessonKey)) {
+            return prefs.getBoolean(lesson.lessonKey, true)
+        }
+        return prefs.getBoolean(lesson.legacyLessonKey, true)
     }
 
     fun toggleLessonAttendance(lesson: Lesson) {
-        val key = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-        val next = !prefs.getBoolean(key, true)
-        prefs.edit().putBoolean(key, next).apply()
+        val next = !isLessonAttended(lesson)
+        prefs.edit().putBoolean(lesson.lessonKey, next).apply()
         attendanceVersion++
     }
 
@@ -949,7 +965,7 @@ fun AttendanceScreen(
 
     val subjectStats = remember(trackableLessons, attendanceVersion, searchQuery, selectedFilter) {
         trackableLessons
-            .groupBy { it.title.trim() }
+            .groupBy { it.rawSubject.trim() }
             .map { (subject, lessons) ->
                 val subjTotal = lessons.size
                 val subjAttended = lessons.count { isLessonAttended(it) }
@@ -1262,7 +1278,7 @@ fun AttendanceScreen(
         val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMM (EE)", Locale.forLanguageTag("ru")) }
         val subjectLessons = remember(trackableLessons, subjectTitle, attendanceVersion) {
             trackableLessons
-                .filter { it.title.trim() == subjectTitle }
+                .filter { it.rawSubject.trim() == subjectTitle }
                 .sortedWith(compareByDescending<Lesson> { it.date }.thenByDescending { it.startTime })
         }
 
@@ -1292,7 +1308,7 @@ fun AttendanceScreen(
                 ) {
                     items(
                         items = subjectLessons,
-                        key = { "${it.date}_${it.number}_${it.startTime}" },
+                        key = { "${it.lessonKey}_${it.title}" },
                         contentType = { "attendance_lesson" }
                     ) { lesson ->
                         val attended = isLessonAttended(lesson)
@@ -1320,7 +1336,7 @@ fun AttendanceScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = lesson.type,
+                                        text = if (lesson.subgroup.isNotBlank()) "${lesson.type} • ${lesson.subgroup}" else lesson.type,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1417,11 +1433,11 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
             try {
                 val freshJson = withContext(Dispatchers.IO) {
                     val url = "https://api.lk-upm.ru/api/rooms/free?campus=$campus"
-                    org.jsoup.Jsoup.connect(url)
-                        .ignoreContentType(true)
-                        .timeout(10_000)
-                        .execute()
-                        .body()
+                    com.mguuschedule.util.NetworkClient.getString(
+                        url = url,
+                        headers = mapOf("Accept" to "application/json"),
+                        timeoutMs = 10_000
+                    )
                 }
                 val parsedFresh = withContext(Dispatchers.Default) { parseRoomsArray(freshJson) }
 
@@ -1757,11 +1773,11 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
                     val encodedRoom = java.net.URLEncoder.encode(roomName, "UTF-8")
 
                     val url = "https://api.lk-upm.ru/api/room?name=$encodedRoom&from=$todayStr&to=$weekLaterStr"
-                    val response = org.jsoup.Jsoup.connect(url)
-                        .ignoreContentType(true)
-                        .timeout(10_000)
-                        .execute()
-                        .body()
+                    val response = com.mguuschedule.util.NetworkClient.getString(
+                        url = url,
+                        headers = mapOf("Accept" to "application/json"),
+                        timeoutMs = 10_000
+                    )
 
                     val parsed = com.mguuschedule.util.ScheduleParser.parse(response)
                         .mapNotNull { it.toLesson() }

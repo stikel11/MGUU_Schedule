@@ -39,16 +39,17 @@ object LiveUpdateManager {
         val firstLesson = todayLessons.first()
 
         var isWindowActiveNow = false
+        val scheduledEntries = mutableSetOf<String>()
 
         // 1. Проверка окна за 15 минут до НАЧАЛА ПЕРВОЙ пары дня
         val firstLessonBeforeStart = firstLesson.startTime.minusMinutes(15)
         if (nowTime.isAfter(firstLessonBeforeStart) && nowTime.isBefore(firstLesson.startTime)) {
             showFirstLessonUpcomingNotification(context, firstLesson)
-            scheduleAlarm(context, firstLesson, ACTION_DISMISS_LIVE_UPDATE, firstLesson.startTime, groupId)
+            scheduleAlarm(context, firstLesson, ACTION_DISMISS_LIVE_UPDATE, firstLesson.startTime, groupId)?.let(scheduledEntries::add)
             isWindowActiveNow = true
         } else if (nowTime.isBefore(firstLessonBeforeStart)) {
-            scheduleAlarm(context, firstLesson, ACTION_START_FIRST_LESSON_BEFORE, firstLessonBeforeStart, groupId)
-            scheduleAlarm(context, firstLesson, ACTION_DISMISS_LIVE_UPDATE, firstLesson.startTime, groupId)
+            scheduleAlarm(context, firstLesson, ACTION_START_FIRST_LESSON_BEFORE, firstLessonBeforeStart, groupId)?.let(scheduledEntries::add)
+            scheduleAlarm(context, firstLesson, ACTION_DISMISS_LIVE_UPDATE, firstLesson.startTime, groupId)?.let(scheduledEntries::add)
         }
 
         // 2. Проверка окон за 15 минут до КОНЦА КАЖДОЙ пары
@@ -57,12 +58,22 @@ object LiveUpdateManager {
 
             if (nowTime.isAfter(lessonBeforeEnd) && nowTime.isBefore(lesson.endTime)) {
                 showLessonEndingNotification(context, lesson)
-                scheduleAlarm(context, lesson, ACTION_DISMISS_LIVE_UPDATE, lesson.endTime, groupId)
+                scheduleAlarm(context, lesson, ACTION_DISMISS_LIVE_UPDATE, lesson.endTime, groupId)?.let(scheduledEntries::add)
                 isWindowActiveNow = true
             } else if (nowTime.isBefore(lessonBeforeEnd)) {
-                scheduleAlarm(context, lesson, ACTION_START_LESSON_END_BEFORE, lessonBeforeEnd, groupId)
-                scheduleAlarm(context, lesson, ACTION_DISMISS_LIVE_UPDATE, lesson.endTime, groupId)
+                scheduleAlarm(context, lesson, ACTION_START_LESSON_END_BEFORE, lessonBeforeEnd, groupId)?.let(scheduledEntries::add)
+                scheduleAlarm(context, lesson, ACTION_DISMISS_LIVE_UPDATE, lesson.endTime, groupId)?.let(scheduledEntries::add)
             }
+        }
+
+        if (scheduledEntries.isNotEmpty()) {
+            val alarmsPrefs = context.getSharedPreferences("alarms_prefs", Context.MODE_PRIVATE)
+            val existing = alarmsPrefs.getStringSet("live_update_alarm_ids", emptySet()) ?: emptySet()
+            val merged = HashSet<String>(existing.size + scheduledEntries.size).apply {
+                addAll(existing)
+                addAll(scheduledEntries)
+            }
+            alarmsPrefs.edit().putStringSet("live_update_alarm_ids", merged).apply()
         }
 
         // Если прямо сейчас не идет ни одно из 15-минутных окон — снимаем активное уведомление
@@ -71,9 +82,19 @@ object LiveUpdateManager {
         }
     }
 
-    private fun scheduleAlarm(context: Context, lesson: Lesson, action: String, time: LocalTime, groupId: String) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val stableId = "${lesson.date}_${lesson.number}_${lesson.startTime}"
+    private fun scheduleAlarm(
+        context: Context,
+        lesson: Lesson,
+        action: String,
+        time: LocalTime,
+        groupId: String
+    ): String? {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
+        val triggerDateTime = LocalDateTime.of(LocalDate.now(), time)
+        val triggerMillis = triggerDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (triggerMillis <= System.currentTimeMillis()) return null
+
+        val stableId = lesson.lessonKey
         val intent = Intent(context, LiveUpdateReceiver::class.java).apply {
             this.action = action
             putExtra("title", lesson.title)
@@ -93,27 +114,18 @@ object LiveUpdateManager {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        
-        // Save ID for cancellation
-        val prefs = context.getSharedPreferences("alarms_prefs", Context.MODE_PRIVATE)
-        val ids = prefs.getStringSet("live_update_alarm_ids", mutableSetOf()) ?: mutableSetOf()
-        val updatedIds = ids.toMutableSet().apply { add(requestCode.toString()) }
-        prefs.edit().putStringSet("live_update_alarm_ids", updatedIds).apply()
 
-        val triggerDateTime = LocalDateTime.of(LocalDate.now(), time)
-        val triggerMillis = triggerDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-        if (triggerMillis > System.currentTimeMillis()) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
-                } else {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
-                }
-                AppLogger.d("LIVE_UPDATE", "Запланирован аларм LiveUpdate $action на $time для '${lesson.title}'")
-            } catch (e: Exception) {
-                AppLogger.e("LIVE_UPDATE", "Ошибка планирования аларма: ${e.message}", e)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
             }
+            AppLogger.d("LIVE_UPDATE", "Запланирован аларм LiveUpdate $action на $time для '${lesson.title}'")
+            "$requestCode|$action"
+        } catch (e: Exception) {
+            AppLogger.e("LIVE_UPDATE", "Ошибка планирования аларма: ${e.message}", e)
+            null
         }
     }
 
@@ -130,7 +142,7 @@ object LiveUpdateManager {
         val message = "$roomFormatted • ${lesson.teacher}"
         val shortText = "${lesson.room} • 15м"
 
-        val stableId = "${lesson.date}_${lesson.number}_${lesson.startTime}"
+        val stableId = lesson.lessonKey
         NotificationHelper.showLiveUpdateNotification(
             context = context,
             title = title,
@@ -158,7 +170,7 @@ object LiveUpdateManager {
         val message = "$roomFormatted • ${lesson.teacher}"
         val shortText = "${lesson.room} • Конец"
 
-        val stableId = "${lesson.date}_${lesson.number}_${lesson.startTime}"
+        val stableId = lesson.lessonKey
         NotificationHelper.showLiveUpdateNotification(
             context = context,
             title = title,
@@ -178,21 +190,36 @@ object LiveUpdateManager {
 
     fun cancelAllAlarms(context: Context) {
         val prefs = context.getSharedPreferences("alarms_prefs", Context.MODE_PRIVATE)
-        val ids = prefs.getStringSet("live_update_alarm_ids", emptySet()) ?: emptySet()
+        val entries = prefs.getStringSet("live_update_alarm_ids", emptySet()) ?: emptySet()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
 
-        ids.forEach { idStr ->
-            val requestCode = idStr.toIntOrNull() ?: return@forEach
-            // We use a generic Intent to cancel. As long as the component and requestCode match, 
-            // it will cancel the underlying alarm. Actually, PendingIntent.getBroadcast requires the Intent 
-            // to match filterEquals. Since we don't have the exact action, we can't easily recreate the PendingIntent.
-            // However, Android's AlarmManager cancels by PendingIntent, and PendingIntent matching depends on Action.
-            // Since we use a unique requestCode for Live Updates, we can just recreate the intent with a generic action 
-            // OR we can just rely on the fact that the receiver checks `groupId`!
-            // Wait, we DO pass `groupId` in the intent now? Yes, `putExtra("groupId", groupId)` is in LiveUpdateManager.scheduleAlarm.
-            // And in LiveUpdateReceiver, we can check it. So we don't even need to strictly cancel them if they filter by groupId.
-            // But let's try to cancel them by recreating the common Intent structure.
-            // Wait, the action varies. If we just leave them and filter by groupId in the Receiver, it's 100% reliable.
+        entries.forEach { entry ->
+            val parts = entry.split('|', limit = 2)
+            val requestCode = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+            val actionsToCancel = if (parts.size == 2 && parts[1].isNotBlank()) {
+                listOf(parts[1])
+            } else {
+                listOf(
+                    ACTION_START_FIRST_LESSON_BEFORE,
+                    ACTION_START_LESSON_END_BEFORE,
+                    ACTION_DISMISS_LIVE_UPDATE
+                )
+            }
+            actionsToCancel.forEach { act ->
+                val intent = Intent(context, LiveUpdateReceiver::class.java).apply {
+                    action = act
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pendingIntent != null) {
+                    alarmManager.cancel(pendingIntent)
+                    pendingIntent.cancel()
+                }
+            }
         }
         prefs.edit().remove("live_update_alarm_ids").apply()
     }

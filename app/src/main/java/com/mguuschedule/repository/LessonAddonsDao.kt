@@ -48,6 +48,9 @@ interface LessonAddonsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMaterial(material: LessonMaterialEntity): Long
 
+    @Query("SELECT * FROM lesson_materials WHERE id = :materialId LIMIT 1")
+    suspend fun getMaterialById(materialId: Long): LessonMaterialEntity?
+
     @Query("DELETE FROM lesson_materials WHERE id = :materialId")
     suspend fun deleteMaterial(materialId: Long): Int
 

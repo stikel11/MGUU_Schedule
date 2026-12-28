@@ -1,6 +1,7 @@
 package com.mguuschedule.util
 
 import android.util.Log
+import com.mguuschedule.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,10 @@ data class SyncDiagnostics(
 object AppLogger {
     data class LogEntry(val time: String, val level: String, val tag: String = "APP", val message: String)
 
+    private const val MAX_LOGS = 300
+    private val bufferLock = Any()
+    private val logBuffer = ArrayDeque<LogEntry>(MAX_LOGS)
+
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
 
@@ -43,7 +48,9 @@ object AppLogger {
 
     fun d(tag: String, msg: String) {
         add("DEBUG", tag, msg)
-        Log.d(tag, msg)
+        if (BuildConfig.DEBUG) {
+            Log.d(tag, msg)
+        }
     }
 
     fun w(tag: String, msg: String) {
@@ -53,10 +60,20 @@ object AppLogger {
 
     private fun add(level: String, tag: String, msg: String) {
         val time = LocalTime.now().format(timeFormatter)
-        _logs.update { (listOf(LogEntry(time, level, tag, msg)) + it).take(300) }
+        val snapshot = synchronized(bufferLock) {
+            logBuffer.addFirst(LogEntry(time, level, tag, msg))
+            while (logBuffer.size > MAX_LOGS) {
+                logBuffer.removeLast()
+            }
+            logBuffer.toList()
+        }
+        _logs.value = snapshot
     }
 
     fun clear() {
+        synchronized(bufferLock) {
+            logBuffer.clear()
+        }
         _logs.value = emptyList()
     }
 }

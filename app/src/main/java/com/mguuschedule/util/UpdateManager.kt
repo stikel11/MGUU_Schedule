@@ -5,14 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
 import java.io.File
-import java.io.FileOutputStream
-import java.net.URL
 
 @androidx.compose.runtime.Immutable
 data class GitHubReleaseInfo(
@@ -29,13 +25,11 @@ object UpdateManager {
 
     suspend fun checkUpdate(): Result<GitHubReleaseInfo?> = withContext(Dispatchers.IO) {
         try {
-            val response = Jsoup.connect(GITHUB_API_URL)
-                .ignoreContentType(true)
-                .header("Accept", "application/vnd.github+json")
-                .timeout(10000)
-                .get()
-                .body()
-                .text()
+            val response = NetworkClient.getString(
+                url = GITHUB_API_URL,
+                headers = mapOf("Accept" to "application/vnd.github+json"),
+                timeoutMs = 10_000
+            )
 
             val json = JsonParser.parseString(response).asJsonObject
             val tagName = json.get("tag_name")?.asString ?: ""
@@ -47,12 +41,14 @@ object UpdateManager {
             val versionClean = tagName.replace(Regex("[^0-9.]"), "")
 
             var downloadUrl = ""
-            for (asset in assets) {
-                val assetObj = asset.asJsonObject
-                val name = assetObj.get("name")?.asString ?: ""
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    downloadUrl = assetObj.get("browser_download_url")?.asString ?: ""
-                    break
+            if (assets != null) {
+                for (asset in assets) {
+                    val assetObj = asset.asJsonObject
+                    val name = assetObj.get("name")?.asString ?: ""
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        downloadUrl = assetObj.get("browser_download_url")?.asString ?: ""
+                        break
+                    }
                 }
             }
 
@@ -73,35 +69,9 @@ object UpdateManager {
     suspend fun downloadAndInstall(context: Context, url: String, onProgress: (Int) -> Unit): Result<File> = withContext(Dispatchers.IO) {
         try {
             val file = File(context.cacheDir, "update.apk")
-            if (file.exists()) file.delete()
-
-            val connection = URL(url).openConnection()
-            connection.connect()
-            val fileLength = connection.contentLength
-
-            val input = connection.getInputStream()
-            val output = FileOutputStream(file)
-
-            val data = ByteArray(4096)
-            var total: Long = 0
-            var count: Int
-            var lastProgress = 0
-
-            while (input.read(data).also { count = it } != -1) {
-                total += count
-                if (fileLength > 0) {
-                    val progress = (total * 100 / fileLength).toInt()
-                    if (progress > lastProgress) {
-                        withContext(Dispatchers.Main) { onProgress(progress) }
-                        lastProgress = progress
-                    }
-                }
-                output.write(data, 0, count)
+            NetworkClient.downloadToFile(url, file) { progress ->
+                withContext(Dispatchers.Main) { onProgress(progress) }
             }
-            output.flush()
-            output.close()
-            input.close()
-
             Result.success(file)
         } catch (e: Exception) {
             Result.failure(e)

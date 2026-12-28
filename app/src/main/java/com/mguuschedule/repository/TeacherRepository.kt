@@ -50,7 +50,11 @@ class TeacherRepository(private val context: Context) {
             
             AppLogger.d("TEACHER_PARSER", "Поиск преподавателя: $searchUrl")
             
-            val searchResponse = Jsoup.connect(searchUrl).ignoreContentType(true).timeout(10_000).execute().body()
+            val searchResponse = com.mguuschedule.util.NetworkClient.getString(
+                url = searchUrl,
+                headers = mapOf("Accept" to "application/json"),
+                timeoutMs = 10_000
+            )
             val searchJson = JsonParser.parseString(searchResponse).asJsonObject
             val items = searchJson.getAsJsonArray("items")
             
@@ -89,7 +93,11 @@ class TeacherRepository(private val context: Context) {
 
             // Шаг 2. Загружаем информацию о профиле преподавателя (JSON API)
             val profileApiUrl = "https://campusapp.ru/api/next/teachers/$targetTeacherId"
-            val profileResponse = Jsoup.connect(profileApiUrl).ignoreContentType(true).timeout(10_000).execute().body()
+            val profileResponse = com.mguuschedule.util.NetworkClient.getString(
+                url = profileApiUrl,
+                headers = mapOf("Accept" to "application/json"),
+                timeoutMs = 10_000
+            )
             val profileJson = JsonParser.parseString(profileResponse).asJsonObject
 
             val bestMatchName = profileJson.get("name")?.asString ?: normalizedName
@@ -127,7 +135,11 @@ class TeacherRepository(private val context: Context) {
             val reviewsUrl = "https://campusapp.ru/reviews/teachers/teacher-$targetTeacherId"
             AppLogger.d("TEACHER_PARSER", "URL страницы с отзывами: $reviewsUrl")
 
-            val doc = Jsoup.connect(reviewsUrl).timeout(10_000).get()
+            val reviewsHtml = com.mguuschedule.util.NetworkClient.getString(
+                url = reviewsUrl,
+                timeoutMs = 10_000
+            )
+            val doc = Jsoup.parse(reviewsHtml, reviewsUrl)
             val reviewArticles = doc.select("article")
             AppLogger.d("TEACHER_PARSER", "Найдено DOM контейнеров отзывов: ${reviewArticles.size}")
 

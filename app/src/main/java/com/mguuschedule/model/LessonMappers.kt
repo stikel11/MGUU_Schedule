@@ -54,17 +54,21 @@ fun LessonEntity.toLesson(): Lesson? {
         val parsedStart = parseTimeSafely(this.startTime) ?: return null
         val parsedEnd = parseTimeSafely(this.endTime) ?: parsedStart.plusMinutes(90)
         val parsedDate = parseDateSafely(this.date) ?: return null
+        val cleanSubject = if (this.subject.isBlank()) "Занятие" else this.subject
+        val displayTitle = if (this.subgroup.isNotBlank()) "$cleanSubject (${this.subgroup})" else cleanSubject
 
         Lesson(
             id = this.id.toString(),
-            title = if (this.subject.isBlank()) "Занятие" else this.subject,
+            title = displayTitle,
             type = this.type,
             startTime = parsedStart,
             endTime = parsedEnd,
             teacher = this.teacher,
             room = this.classroom,
             date = parsedDate,
-            number = this.lessonNumber
+            number = this.lessonNumber,
+            subgroup = this.subgroup,
+            rawSubject = cleanSubject
         )
     }.getOrNull()
 }
@@ -75,9 +79,10 @@ fun Lesson.toEntity(): LessonEntity {
         lessonNumber = this.number,
         startTime = this.startTime.toString(),
         endTime = this.endTime.toString(),
-        subject = this.title,
+        subject = this.rawSubject,
         teacher = this.teacher,
         classroom = this.room,
-        type = this.type
+        type = this.type,
+        subgroup = this.subgroup
     )
 }

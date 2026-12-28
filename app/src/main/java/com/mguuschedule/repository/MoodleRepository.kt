@@ -13,13 +13,15 @@ import com.mguuschedule.model.MoodleGradeItem
 import com.mguuschedule.model.MoodleModule
 import com.mguuschedule.model.MoodleSession
 import com.mguuschedule.util.AppLogger
+import com.mguuschedule.util.NetworkClient
+import com.mguuschedule.util.SecureTokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.jsoup.Connection
 import org.jsoup.Jsoup
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 class MoodleRepository(private val context: Context) {
 
@@ -45,8 +47,6 @@ class MoodleRepository(private val context: Context) {
         private const val KEY_DEADLINES_CACHE = "moodle_deadlines_cache"
         private const val KEY_LAST_AUTOLOGIN_TS = "moodle_last_autologin_ts"
 
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val TIMEOUT_MS = 15_000
         private const val AUTOLOGIN_COOLDOWN_MS = 6 * 60 * 1000L
 
@@ -64,11 +64,18 @@ class MoodleRepository(private val context: Context) {
 
     fun loadSavedSession(): MoodleSession? {
         val raw = prefs.getString(KEY_SESSION, null) ?: return null
-        return runCatching { gson.fromJson(raw, MoodleSession::class.java) }.getOrNull()
+        val (decrypted, needsMigration) = SecureTokenStore.decryptWithMigrationFlag(raw)
+        if (decrypted.isNullOrBlank()) return null
+        val session = runCatching { gson.fromJson(decrypted, MoodleSession::class.java) }.getOrNull()
+        if (session != null && needsMigration) {
+            saveSession(session)
+        }
+        return session
     }
 
     fun saveSession(session: MoodleSession) {
-        prefs.edit().putString(KEY_SESSION, gson.toJson(session)).apply()
+        val encrypted = SecureTokenStore.encrypt(gson.toJson(session))
+        prefs.edit().putString(KEY_SESSION, encrypted).apply()
     }
 
     fun clearSession() {
@@ -135,10 +142,18 @@ class MoodleRepository(private val context: Context) {
         return "$MOODLE_BASE_URL/admin/tool/mobile/launch.php?service=$MOODLE_SERVICE&passport=$encodedPassport&urlscheme=$SSO_URL_SCHEME"
     }
 
+    private fun md5Hex(input: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     /**
      * Обрабатывает callback URI вида `moodlemobile://token=<base64(signature:::token:::privatetoken)>`
      */
-    suspend fun completeSsoLogin(callbackUrl: String): MoodleSession = withContext(Dispatchers.IO) {
+    suspend fun completeSsoLogin(
+        callbackUrl: String,
+        expectedPassport: String? = null
+    ): MoodleSession = withContext(Dispatchers.IO) {
         val tokenParam = callbackUrl.substringAfter("token=", "").substringBefore("&").trim()
         if (tokenParam.isBlank()) {
             throw IllegalStateException("Не удалось получить токен авторизации от СДО")
@@ -152,10 +167,22 @@ class MoodleRepository(private val context: Context) {
         }
 
         val parts = decodedString.split(":::")
+        val signature = parts.getOrNull(0)?.trim()?.lowercase().orEmpty()
         val token = parts.getOrNull(1)?.trim().orEmpty()
         val privateToken = parts.getOrNull(2)?.trim().orEmpty()
         if (token.isBlank()) {
             throw IllegalStateException("Пустой токен в ответе СДО")
+        }
+
+        if (!expectedPassport.isNullOrBlank()) {
+            val baseNoSlash = MOODLE_BASE_URL.trimEnd('/')
+            val validSignatures = setOf(
+                md5Hex("$baseNoSlash$expectedPassport"),
+                md5Hex("$baseNoSlash/$expectedPassport")
+            )
+            if (signature.isBlank() || signature !in validSignatures) {
+                throw SecurityException("Некорректная подпись SSO-ответа от СДО")
+            }
         }
 
         val session = fetchSiteInfo(token = token, privateToken = privateToken)
@@ -173,19 +200,18 @@ class MoodleRepository(private val context: Context) {
         }
 
         val url = "$MOODLE_BASE_URL/login/token.php"
-        AppLogger.d("MOODLE_API", "POST $url (user=$cleanUser)")
+        AppLogger.d("MOODLE_API", "POST $url")
 
-        val responseBody = Jsoup.connect(url)
-            .ignoreContentType(true)
-            .ignoreHttpErrors(true)
-            .userAgent(USER_AGENT)
-            .method(Connection.Method.POST)
-            .data("username", cleanUser)
-            .data("password", password)
-            .data("service", MOODLE_SERVICE)
-            .timeout(TIMEOUT_MS)
-            .execute()
-            .body()
+        val responseBody = NetworkClient.postForm(
+            url = url,
+            formParams = mapOf(
+                "username" to cleanUser,
+                "password" to password,
+                "service" to MOODLE_SERVICE
+            ),
+            timeoutMs = TIMEOUT_MS,
+            allowErrorBody = true
+        )
 
         val json = JSONObject(responseBody)
         val token = json.optCleanString("token")
@@ -608,17 +634,47 @@ class MoodleRepository(private val context: Context) {
             else -> "URL"
         }
 
+        val cleanUrl = stripTokenFromUrl(url)
         addonsDao.insertMaterial(
             LessonMaterialEntity(
                 lessonKey = lessonKey,
                 title = title.trim().ifBlank { fileName ?: "Материал СДО" },
                 type = type,
-                uriOrUrl = url,
+                uriOrUrl = cleanUrl,
                 fileName = fileName,
                 mimeType = mimeType,
                 sizeBytes = sizeBytes?.takeIf { it > 0L }
             )
         )
+    }
+
+    fun stripTokenFromUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.contains("token=")) return trimmed
+        return runCatching {
+            val uri = Uri.parse(trimmed)
+            val builder = uri.buildUpon().clearQuery()
+            uri.queryParameterNames.forEach { key ->
+                if (!key.equals("token", ignoreCase = true)) {
+                    uri.getQueryParameters(key).forEach { value ->
+                        builder.appendQueryParameter(key, value)
+                    }
+                }
+            }
+            builder.build().toString()
+        }.getOrElse {
+            trimmed
+                .replace(Regex("([?&])token=[^&]*&?"), "$1")
+                .trimEnd('?', '&')
+        }
+    }
+
+    fun resolveAuthenticatedUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith(MOODLE_BASE_URL, ignoreCase = true)) return trimmed
+        val activeToken = loadSavedSession()?.token?.takeIf { it.isNotBlank() } ?: return trimmed
+        val clean = stripTokenFromUrl(trimmed)
+        return appendToken(clean, activeToken)
     }
 
     private fun callRestApi(
@@ -627,25 +683,21 @@ class MoodleRepository(private val context: Context) {
         params: Map<String, String> = emptyMap()
     ): String {
         val url = "$MOODLE_BASE_URL/webservice/rest/server.php"
-        val start = System.currentTimeMillis()
         AppLogger.d("MOODLE_API", "POST $wsFunction")
 
-        val conn = Jsoup.connect(url)
-            .ignoreContentType(true)
-            .ignoreHttpErrors(true)
-            .userAgent(USER_AGENT)
-            .method(Connection.Method.POST)
-            .data("wstoken", token)
-            .data("wsfunction", wsFunction)
-            .data("moodlewsrestformat", "json")
-            .timeout(TIMEOUT_MS)
+        val formParams = HashMap<String, String>(params.size + 3).apply {
+            put("wstoken", token)
+            put("wsfunction", wsFunction)
+            put("moodlewsrestformat", "json")
+            putAll(params)
+        }
 
-        params.forEach { (k, v) -> conn.data(k, v) }
-
-        val body = conn.execute().body()
-        val elapsed = System.currentTimeMillis() - start
-        AppLogger.d("MOODLE_API", "RES $wsFunction -> ${elapsed}мс (${body.length} симв.)")
-        return body
+        return NetworkClient.postForm(
+            url = url,
+            formParams = formParams,
+            timeoutMs = TIMEOUT_MS,
+            allowErrorBody = true
+        )
     }
 
     private fun throwIfMoodleError(json: JSONObject) {
@@ -669,6 +721,9 @@ class MoodleRepository(private val context: Context) {
 
     private fun stripHtml(html: String): String {
         if (html.isBlank()) return ""
+        if ('<' !in html && '&' !in html) {
+            return html.replace('\u00A0', ' ').trim()
+        }
         return Jsoup.parse(html).text().replace("\u00A0", " ").trim()
     }
 

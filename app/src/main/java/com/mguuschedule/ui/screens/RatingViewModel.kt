@@ -20,13 +20,15 @@ import com.mguuschedule.repository.RatingEntity
 import com.mguuschedule.repository.RatingRepository
 import com.mguuschedule.util.AppLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -59,6 +61,7 @@ class RatingViewModel(
         private val POINTS_MAP_TYPE = object : TypeToken<Map<String, List<ControlPoint>>>() {}.type
     }
 
+    private var hasInitializedLoad = false
     private var lastLoadedGroupId: String? = null
     private var lastLoadedZachetka: String? = null
 
@@ -114,13 +117,10 @@ class RatingViewModel(
         }.getOrNull()
     }
 
-    private fun applyParsedCache(parsed: ParsedRatingCache, savedZachetka: String) {
+    private fun applyParsedCache(parsed: ParsedRatingCache) {
         _subjectControlPoints.value = parsed.pointsMap
         selectedYearId = parsed.resolvedYearId
         selectedSemId = parsed.resolvedSemId
-        if (savedZachetka.isBlank() && parsed.student != null) {
-            prefs.edit().putString("selected_zachetka", parsed.student.zachetka).apply()
-        }
         uiState = RatingUiState.Success(
             student = parsed.student,
             subjects = parsed.subjects,
@@ -128,6 +128,13 @@ class RatingViewModel(
             availableYears = parsed.years,
             availableSemesters = parsed.semesters
         )
+    }
+
+    private fun cleanupLegacyInstantCache(groupId: String) {
+        val legacyKey = "rating_latest_instant_cache_$groupId"
+        if (prefs.contains(legacyKey)) {
+            prefs.edit().remove(legacyKey).apply()
+        }
     }
 
     private val _scrollToTopTrigger = MutableStateFlow(0)
@@ -161,47 +168,28 @@ class RatingViewModel(
     private val _loadingControlPoints = MutableStateFlow<Set<String>>(emptySet())
     val loadingControlPoints: StateFlow<Set<String>> = _loadingControlPoints.asStateFlow()
 
-    init {
-        restoreCacheAsync()
-    }
-
-    private fun restoreCacheAsync() {
-        viewModelScope.launch {
-            val groupId = prefs.getString("selected_group_id", "000000283") ?: "000000283"
-            val savedZachetka = prefs.getString("selected_zachetka", "") ?: ""
+    /**
+     * Ленивая инициализация: сеть и кэш БРС не дёргаются на холодном старте вкладки «Расписание»,
+     * а загружаются только при первом открытии вкладки «Рейтинг» или экрана «Учебный план».
+     */
+    fun ensureLoaded(groupId: String, zachetka: String) {
+        if (!hasInitializedLoad) {
+            hasInitializedLoad = true
             lastLoadedGroupId = groupId
-            lastLoadedZachetka = savedZachetka
-
-            val (parsed, cachedUpdatedAt) = withContext(Dispatchers.Default) {
-                val instantCacheJson = prefs.getString("rating_latest_instant_cache_$groupId", null)
-                    ?: return@withContext (null to 0L)
-                val cachedEntity = runCatching {
-                    gson.fromJson(instantCacheJson, RatingEntity::class.java)
-                }.getOrNull() ?: return@withContext (null to 0L)
-                parseCachedEntity(cachedEntity, savedZachetka) to cachedEntity.updatedAt
-            }
-
-            var needsBackgroundRefresh = false
-            if (parsed != null) {
-                applyParsedCache(parsed, savedZachetka)
-                AppLogger.d("RATING", "Отображен кэш БРС для ${parsed.student?.zachetka}")
-                val cachedUrl = parsed.student?.detailUrl.orEmpty()
-                val isLegacyUrl = cachedUrl.isNotBlank() && !cachedUrl.startsWith(RatingRepository.RATING_API_BASE)
-                val isStale = (System.currentTimeMillis() - cachedUpdatedAt) > RATING_STALE_TTL_MS
-                if (isLegacyUrl || isStale) {
-                    needsBackgroundRefresh = true
-                }
-            }
-
-            // Проверяем Room или выполняем тихий stale-while-revalidate в фоне
-            loadRating(
-                forceRefresh = needsBackgroundRefresh,
-                silentRefresh = parsed != null && needsBackgroundRefresh
-            )
+            lastLoadedZachetka = zachetka
+            cleanupLegacyInstantCache(groupId)
+            loadRating(forceRefresh = false, yearId = selectedYearId, semId = selectedSemId)
+        } else {
+            onGroupOrStudentChanged(groupId, zachetka)
         }
     }
 
     fun onGroupOrStudentChanged(groupId: String, zachetka: String) {
+        if (!hasInitializedLoad) {
+            lastLoadedGroupId = groupId
+            lastLoadedZachetka = zachetka
+            return
+        }
         if (lastLoadedGroupId == groupId && lastLoadedZachetka == zachetka) return
         val groupChanged = lastLoadedGroupId != null && lastLoadedGroupId != groupId
         lastLoadedGroupId = groupId
@@ -211,8 +199,74 @@ class RatingViewModel(
             selectedSemId = null
             _subjectControlPoints.value = emptyMap()
             uiState = RatingUiState.Loading
+            cleanupLegacyInstantCache(groupId)
         }
         loadRating(forceRefresh = false, yearId = selectedYearId, semId = selectedSemId)
+    }
+
+    private fun fetchAndPersistControlPointsAsync(
+        groupId: String,
+        student: StudentRating,
+        subjects: List<SubjectScore>,
+        students: List<StudentRating>,
+        years: List<AcademicPeriod>,
+        semesters: List<AcademicPeriod>,
+        activeYearId: String,
+        activeSemId: String,
+        basePointsMap: Map<String, List<ControlPoint>>
+    ) {
+        val urls = subjects.map { it.detailUrl }.filter { it.isNotBlank() }
+        if (urls.isEmpty()) return
+
+        viewModelScope.launch {
+            val semaphore = Semaphore(4)
+            val fetchedPointsPairs = coroutineScope {
+                urls.map { detailUrl ->
+                    async {
+                        semaphore.withPermit {
+                            val pts = runCatching { ratingRepository.parseControlPoints(detailUrl) }
+                                .getOrDefault(emptyList())
+                            detailUrl to pts
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val updatedPointsMap = basePointsMap.toMutableMap()
+            var hasNew = false
+            fetchedPointsPairs.forEach { (url, points) ->
+                if (points.isNotEmpty()) {
+                    updatedPointsMap[url] = points
+                    hasNew = true
+                }
+            }
+
+            if (lastLoadedGroupId == groupId &&
+                (selectedYearId.orEmpty() == activeYearId) &&
+                (selectedSemId.orEmpty() == activeSemId)
+            ) {
+                _subjectControlPoints.value = updatedPointsMap
+            }
+
+            if (hasNew) {
+                val updatedEntity = withContext(Dispatchers.Default) {
+                    RatingEntity(
+                        groupId = groupId,
+                        zachetka = student.zachetka,
+                        yearId = activeYearId,
+                        semId = activeSemId,
+                        studentJson = gson.toJson(student),
+                        subjectsJson = gson.toJson(subjects),
+                        studentsListJson = gson.toJson(students),
+                        availableYearsJson = gson.toJson(years),
+                        availableSemestersJson = gson.toJson(semesters),
+                        controlPointsJson = gson.toJson(updatedPointsMap),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+                ratingRepository.saveCachedRating(updatedEntity)
+            }
+        }
     }
 
     fun loadRating(
@@ -221,22 +275,30 @@ class RatingViewModel(
         semId: String? = selectedSemId,
         silentRefresh: Boolean = false
     ) {
-        val groupId = prefs.getString("selected_group_id", "000000283") ?: "000000283"
-        val groupName = prefs.getString("selected_group_name", "25М-УГКП21") ?: "25М-УГКП21"
+        val groupId = prefs.getString("selected_group_id", null)?.trim().orEmpty()
+        val groupName = prefs.getString("selected_group_name", null)?.trim().orEmpty()
         val savedZachetka = prefs.getString("selected_zachetka", "") ?: ""
+
+        if (groupId.isEmpty()) {
+            uiState = RatingUiState.Error("Группа не выбрана")
+            isRefreshing = false
+            return
+        }
+
+        hasInitializedLoad = true
         lastLoadedGroupId = groupId
         lastLoadedZachetka = savedZachetka
 
         viewModelScope.launch {
             if (!forceRefresh) {
-                // Строгий Cache-First (парсинг JSON выполняется в Dispatchers.Default)
+                // Строгий Cache-First (чтение из Room и парсинг JSON вне Main-потока)
                 val cachedEntity = ratingRepository.getCachedOrLatestRating(groupId, savedZachetka, yearId, semId)
                 if (cachedEntity != null) {
                     val parsed = withContext(Dispatchers.Default) {
                         parseCachedEntity(cachedEntity, savedZachetka)
                     }
                     if (parsed != null) {
-                        applyParsedCache(parsed, savedZachetka)
+                        applyParsedCache(parsed)
                         isRefreshing = false
                         AppLogger.d("RATING", "Отображен строгий кэш БРС для ${parsed.student?.zachetka}")
 
@@ -280,7 +342,6 @@ class RatingViewModel(
                 }
 
                 val students = ratingPage.students
-
                 val activeYearId = yearId ?: ratingPage.availableYears.find { it.isSelected }?.id ?: selectedYearId
                 val activeSemId = semId ?: ratingPage.availableSemesters.find { it.isSelected }?.id ?: selectedSemId
 
@@ -303,11 +364,10 @@ class RatingViewModel(
 
                 if (students.isEmpty()) {
                     if (forceRefresh && previousSuccess?.student != null && yearId == selectedYearId && semId == selectedSemId) {
-                        isRefreshing = false
+                        if (!silentRefresh) isRefreshing = false
                         return@launch
                     }
                     if (forceRefresh && (yearId != null || semId != null)) {
-                        // Fallback: try without parameters
                         val fallbackUrl = ratingRepository.buildGroupUrl(groupId, groupName, null, null)
                         val fallbackPage = ratingRepository.parseGroupList(fallbackUrl)
                         if (fallbackPage.students.isNotEmpty()) {
@@ -321,8 +381,6 @@ class RatingViewModel(
                             } else {
                                 fallbackPage.students.first()
                             }
-
-                            prefs.edit().putString("selected_zachetka", fallbackSelectedStudent.zachetka).apply()
 
                             val fallbackSubjects = ratingRepository.parseStudentSubjects(fallbackSelectedStudent.detailUrl)
                             val fallbackCache = ratingRepository.getCachedOrLatestRating(groupId, fallbackSelectedStudent.zachetka, activeFallbackYearId ?: "", activeFallbackSemId ?: "")
@@ -361,7 +419,7 @@ class RatingViewModel(
                                 availableYears = fallbackPage.availableYears,
                                 availableSemesters = fallbackPage.availableSemesters
                             )
-                            isRefreshing = false
+                            if (!silentRefresh) isRefreshing = false
                             return@launch
                         }
                     }
@@ -373,17 +431,16 @@ class RatingViewModel(
                         availableYears = years,
                         availableSemesters = semesters
                     )
-                    isRefreshing = false
+                    if (!silentRefresh) isRefreshing = false
                     return@launch
                 }
 
+                // Не сохраняем чужую зачётку автоматически в SharedPreferences — только для отображения, пока пользователь сам не выберет её!
                 val selectedStudent = if (savedZachetka.isNotBlank()) {
                     students.find { it.zachetka.equals(savedZachetka, ignoreCase = true) } ?: students.first()
                 } else {
                     students.first()
                 }
-
-                prefs.edit().putString("selected_zachetka", selectedStudent.zachetka).apply()
 
                 AppLogger.d("RATING", "Запрос рейтинга студента: ${selectedStudent.zachetka} -> ${selectedStudent.detailUrl}")
                 val subjects = ratingRepository.parseStudentSubjects(selectedStudent.detailUrl)
@@ -397,28 +454,22 @@ class RatingViewModel(
                     }
                 } else emptyMap()
 
-                // Параллельная загрузка контрольных точек для всех предметов
-                val fetchedPointsPairs = coroutineScope {
-                    subjects.filter { it.detailUrl.isNotBlank() }.map { subj ->
-                        async {
-                            val pts = runCatching { ratingRepository.parseControlPoints(subj.detailUrl) }.getOrDefault(emptyList())
-                            subj.detailUrl to pts
-                        }
-                    }.awaitAll()
-                }
-                
-                val finalPointsMap = mergedPointsMap.toMutableMap()
-                fetchedPointsPairs.forEach { (url, points) ->
-                    if (points.isNotEmpty()) {
-                        finalPointsMap[url] = points
-                    }
+                _subjectControlPoints.value = mergedPointsMap
+
+                // Показываем экран БРС СРАЗУ после получения списка дисциплин, не блокируясь на 10-20 запросах КТ!
+                uiState = RatingUiState.Success(
+                    student = selectedStudent,
+                    subjects = subjects,
+                    studentsList = students,
+                    availableYears = years,
+                    availableSemesters = semesters
+                )
+                if (!silentRefresh) {
+                    isRefreshing = false
                 }
 
-                _subjectControlPoints.value = finalPointsMap
-
-                // Сериализация кэша выполняется вне Main-потока
-                val (cacheEntity, instantCacheJson) = withContext(Dispatchers.Default) {
-                    val entity = RatingEntity(
+                val initialEntity = withContext(Dispatchers.Default) {
+                    RatingEntity(
                         groupId = groupId,
                         zachetka = selectedStudent.zachetka,
                         yearId = activeYearId ?: "",
@@ -428,24 +479,24 @@ class RatingViewModel(
                         studentsListJson = gson.toJson(students),
                         availableYearsJson = gson.toJson(years),
                         availableSemestersJson = gson.toJson(semesters),
-                        controlPointsJson = gson.toJson(finalPointsMap),
+                        controlPointsJson = gson.toJson(mergedPointsMap),
                         updatedAt = System.currentTimeMillis()
                     )
-                    entity to gson.toJson(entity)
                 }
-                ratingRepository.saveCachedRating(cacheEntity)
-                
-                // Сохраняем кэш в prefs асинхронно
-                prefs.edit()
-                    .putString("rating_latest_instant_cache_$groupId", instantCacheJson)
-                    .apply()
+                ratingRepository.saveCachedRating(initialEntity)
+                cleanupLegacyInstantCache(groupId)
 
-                uiState = RatingUiState.Success(
+                // Контрольные точки подгружаются асинхронно с лимитом 4 одновременных запроса
+                fetchAndPersistControlPointsAsync(
+                    groupId = groupId,
                     student = selectedStudent,
                     subjects = subjects,
-                    studentsList = students,
-                    availableYears = years,
-                    availableSemesters = semesters
+                    students = students,
+                    years = years,
+                    semesters = semesters,
+                    activeYearId = activeYearId ?: "",
+                    activeSemId = activeSemId ?: "",
+                    basePointsMap = mergedPointsMap
                 )
             } catch (e: Exception) {
                 AppLogger.e("RATING", "Ошибка загрузки рейтинга: ${e.message}", e)
@@ -467,6 +518,7 @@ class RatingViewModel(
 
     fun selectStudent(student: StudentRating) {
         prefs.edit().putString("selected_zachetka", student.zachetka).apply()
+        lastLoadedZachetka = student.zachetka
         loadRating(forceRefresh = false)
     }
 
@@ -488,19 +540,20 @@ class RatingViewModel(
                 val newMap = _subjectControlPoints.value + (detailUrl to points)
                 _subjectControlPoints.value = newMap
 
-                val groupId = prefs.getString("selected_group_id", "000000283") ?: "000000283"
-                val zachetka = prefs.getString("selected_zachetka", "") ?: ""
-                val cachedEntity = ratingRepository.getCachedOrLatestRating(groupId, zachetka, selectedYearId, selectedSemId)
-                if (cachedEntity != null) {
-                    val (updatedEntity, instantJson) = withContext(Dispatchers.Default) {
-                        val updated = cachedEntity.copy(
-                            controlPointsJson = gson.toJson(newMap),
-                            updatedAt = System.currentTimeMillis()
-                        )
-                        updated to gson.toJson(updated)
+                val groupId = prefs.getString("selected_group_id", null)?.trim().orEmpty()
+                val zachetka = (uiState as? RatingUiState.Success)?.student?.zachetka
+                    ?: prefs.getString("selected_zachetka", "").orEmpty()
+                if (groupId.isNotEmpty()) {
+                    val cachedEntity = ratingRepository.getCachedOrLatestRating(groupId, zachetka, selectedYearId, selectedSemId)
+                    if (cachedEntity != null) {
+                        val updatedEntity = withContext(Dispatchers.Default) {
+                            cachedEntity.copy(
+                                controlPointsJson = gson.toJson(newMap),
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        }
+                        ratingRepository.saveCachedRating(updatedEntity)
                     }
-                    ratingRepository.saveCachedRating(updatedEntity)
-                    prefs.edit().putString("rating_latest_instant_cache_$groupId", instantJson).apply()
                 }
             } catch (e: Exception) {
                 AppLogger.e("RATING", "Ошибка загрузки КТ: ${e.message}")

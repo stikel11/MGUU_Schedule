@@ -55,19 +55,23 @@ class SearchViewModel(
     companion object {
         private val gson = Gson()
         private val FLOOR_DIGIT_REGEX = Regex("([1-5])\\d{2}")
+        private val SUBJECTS_LIST_TYPE = object : TypeToken<List<com.mguuschedule.model.SubjectScore>>() {}.type
         private val CONTROL_POINTS_MAP_TYPE = object : TypeToken<Map<String, List<ControlPoint>>>() {}.type
     }
 
-    // Преобразование и дедупликация уроков выполняются один раз при изменении БД, а не на каждый символ поиска
-    private val deduplicatedLessonsFlow = scheduleRepository.getAllLessonsFlow()
-        .map { entities -> SearchEngine.deduplicateLessons(entities.mapNotNull { it.toLesson() }) }
+    // Преобразование, дедупликация и индексация выполняются один раз при изменении БД, а не на каждый символ поиска
+    private val indexedLessonsFlow = scheduleRepository.getAllLessonsFlow()
+        .map { entities ->
+            val lessons = SearchEngine.deduplicateLessons(entities.mapNotNull { it.toLesson() })
+            SearchEngine.indexLessons(lessons)
+        }
         .flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<SearchUiState> = combine(
         _query.debounce(250).distinctUntilChanged(),
         _selectedFilter,
-        deduplicatedLessonsFlow
-    ) { rawQuery, filter, lessons ->
+        indexedLessonsFlow
+    ) { rawQuery, filter, indexedLessons ->
 
         if (rawQuery.isBlank()) {
             return@combine SearchUiState(query = rawQuery, selectedFilter = filter, results = emptyList())
@@ -80,6 +84,7 @@ class SearchViewModel(
             return@combine SearchUiState(query = rawQuery, selectedFilter = filter, results = emptyList())
         }
 
+        val lessons = indexedLessons.map { it.lesson }
         val results = mutableListOf<SearchResultItem>()
 
         // 1. Попытка детекта даты
@@ -97,28 +102,28 @@ class SearchViewModel(
         // ФИЛЬТРЫ ("Все", "Предмет", "Преподаватель", "Аудитория")
         when (filter) {
             "Предмет" -> {
-                val subjectLessons = lessons.filter { lesson ->
-                    val normTitle = SearchEngine.normalize(lesson.title)
+                val subjectLessons = indexedLessons.filter { idx ->
                     initialTokens.all { token ->
-                        normTitle.contains(token) || SearchEngine.isFuzzyMatch(token, normTitle)
+                        idx.normTitle.contains(token) || SearchEngine.isFuzzyMatchWords(token, idx.titleWords)
                     }
-                }
+                }.map { it.lesson }
                 val sorted = SearchEngine.sortLessonsByRelevanceAndDate(subjectLessons, initialTokens)
                 results.addAll(sorted.map { SearchResultItem.LessonCard(it) })
             }
 
             "Преподаватель" -> {
-                val teacherName = matchedTeacherName ?: lessons.firstOrNull { lesson ->
-                    val normT = SearchEngine.normalize(lesson.teacher)
-                    initialTokens.all { token -> normT.contains(token) || SearchEngine.isFuzzyMatch(token, normT) }
-                }?.teacher
+                val teacherName = matchedTeacherName ?: indexedLessons.firstOrNull { idx ->
+                    initialTokens.all { token ->
+                        idx.normTeacher.contains(token) || SearchEngine.isFuzzyMatchWords(token, idx.teacherWords)
+                    }
+                }?.lesson?.teacher
 
                 if (teacherName != null) {
                     val cachedProfile = teacherRepository.getCachedTeacherProfile(teacherName)
                     results.add(SearchResultItem.TeacherCard(teacherName, cachedProfile))
 
                     val normTargetTeacher = SearchEngine.normalize(teacherName)
-                    val teacherLessons = lessons.filter { SearchEngine.normalize(it.teacher) == normTargetTeacher }
+                    val teacherLessons = indexedLessons.filter { it.normTeacher == normTargetTeacher }.map { it.lesson }
                     val sorted = SearchEngine.sortLessonsByRelevanceAndDate(teacherLessons, initialTokens)
                     if (sorted.isNotEmpty()) {
                         results.add(SearchResultItem.SectionHeader("Занятия преподавателя"))
@@ -128,10 +133,9 @@ class SearchViewModel(
             }
 
             "Аудитория" -> {
-                val room = parsedRoom ?: lessons.firstOrNull { lesson ->
-                    val normR = SearchEngine.normalize(lesson.room)
-                    initialTokens.all { token -> normR.contains(token) }
-                }?.room
+                val room = parsedRoom ?: indexedLessons.firstOrNull { idx ->
+                    initialTokens.all { token -> idx.normRoom.contains(token) }
+                }?.lesson?.room
 
                 if (room != null) {
                     val floorDigitStr = FLOOR_DIGIT_REGEX.find(room)?.groupValues?.get(1) ?: ""
@@ -139,7 +143,7 @@ class SearchViewModel(
                     results.add(SearchResultItem.RoomCard(room, floorDigitStr, floorResId))
 
                     val normTargetRoom = SearchEngine.normalize(room)
-                    val roomLessons = lessons.filter { SearchEngine.normalize(it.room).contains(normTargetRoom) }
+                    val roomLessons = indexedLessons.filter { it.normRoom.contains(normTargetRoom) }.map { it.lesson }
                     val sorted = SearchEngine.sortLessonsByRelevanceAndDate(roomLessons, initialTokens)
                     if (sorted.isNotEmpty()) {
                         results.add(SearchResultItem.SectionHeader("Занятия в аудитории $room"))
@@ -149,14 +153,14 @@ class SearchViewModel(
             }
 
             else -> { // "Все" (Автоматическое определение смысловых сущностей)
-                
+
                 // А. Преподаватель
                 if (matchedTeacherName != null && !isCpIntent && parsedRoom == null) {
                     val cachedProfile = teacherRepository.getCachedTeacherProfile(matchedTeacherName)
                     results.add(SearchResultItem.TeacherCard(matchedTeacherName, cachedProfile))
 
                     val normMatchedTeacher = SearchEngine.normalize(matchedTeacherName)
-                    var teacherLessons = lessons.filter { SearchEngine.normalize(it.teacher) == normMatchedTeacher }
+                    var teacherLessons = indexedLessons.filter { it.normTeacher == normMatchedTeacher }.map { it.lesson }
                     if (parsedDate != null) {
                         teacherLessons = teacherLessons.filter { it.date.isEqual(parsedDate) }
                     }
@@ -173,7 +177,7 @@ class SearchViewModel(
                     results.add(SearchResultItem.RoomCard(parsedRoom, floorDigitStr, floorResId))
 
                     val normParsedRoom = SearchEngine.normalize(parsedRoom)
-                    var roomLessons = lessons.filter { SearchEngine.normalize(it.room).contains(normParsedRoom) }
+                    var roomLessons = indexedLessons.filter { it.normRoom.contains(normParsedRoom) }.map { it.lesson }
                     if (parsedDate != null) {
                         roomLessons = roomLessons.filter { it.date.isEqual(parsedDate) }
                     }
@@ -190,26 +194,41 @@ class SearchViewModel(
                     val cacheEntity = kotlinx.coroutines.withContext(Dispatchers.IO) {
                         database.ratingDao().getLatestRatingCache()
                     }
-                    
+
                     if (cacheEntity != null) {
+                        val subjects: List<com.mguuschedule.model.SubjectScore> = runCatching {
+                            gson.fromJson<List<com.mguuschedule.model.SubjectScore>>(cacheEntity.subjectsJson, SUBJECTS_LIST_TYPE)
+                        }.getOrDefault(emptyList())
+                        val subjectTitleByUrl = subjects.associate { it.detailUrl to it.title }
+
                         val pointsMap: Map<String, List<ControlPoint>> = runCatching {
                             gson.fromJson<Map<String, List<ControlPoint>>>(cacheEntity.controlPointsJson, CONTROL_POINTS_MAP_TYPE)
                         }.getOrDefault(emptyMap())
 
                         val matchedCps = mutableListOf<SearchResultItem.ControlPointCard>()
                         pointsMap.forEach { (subjectUrl, points) ->
+                            val subjectTitle = subjectTitleByUrl[subjectUrl]
+                                ?.takeIf { it.isNotBlank() }
+                                ?: subjectUrl.substringAfter("subject=", "").substringBefore("&").replace("_", " ")
+                                    .ifBlank { "Дисциплина БРС" }
+                            val normSubject = SearchEngine.normalize(subjectTitle)
+                            val subjectWords = normSubject.split(" ").filter { it.isNotBlank() }
+
                             points.forEachIndexed { index, point ->
-                                val normSubject = SearchEngine.normalize(subjectUrl)
                                 val normPoint = SearchEngine.normalize(point.pointName)
-                                
+                                val pointWords = normPoint.split(" ").filter { it.isNotBlank() }
+
                                 val matches = tokensAfterCp.isEmpty() || tokensAfterCp.all { token ->
-                                    normSubject.contains(token) || normPoint.contains(token) || SearchEngine.isFuzzyMatch(token, normPoint)
+                                    normSubject.contains(token) ||
+                                        normPoint.contains(token) ||
+                                        SearchEngine.isFuzzyMatchWords(token, subjectWords) ||
+                                        SearchEngine.isFuzzyMatchWords(token, pointWords)
                                 }
                                 if (matches) {
                                     matchedCps.add(
                                         SearchResultItem.ControlPointCard(
                                             uniqueId = "${subjectUrl}_${point.pointName}_${point.date}_$index",
-                                            subjectName = subjectUrl.substringAfter("subject=").substringBefore("&").replace("_", " "),
+                                            subjectName = subjectTitle,
                                             pointName = point.pointName,
                                             dateText = point.date,
                                             scoreText = if (point.score != null) "${point.score} б." else "—"
@@ -226,34 +245,27 @@ class SearchViewModel(
                     val (dateText, dayOfWeekText) = SearchEngine.formatDateHeader(parsedDate)
                     results.add(SearchResultItem.DateHeader(parsedDate, dateText, dayOfWeekText))
 
-                    var dateLessons = lessons.filter { it.date.isEqual(parsedDate) }
+                    var dateLessons = indexedLessons.filter { it.lesson.date.isEqual(parsedDate) }
                     if (remainingTokens.isNotEmpty()) {
-                        dateLessons = dateLessons.filter { lesson ->
-                            val normTitle = SearchEngine.normalize(lesson.title)
-                            val normTeacher = SearchEngine.normalize(lesson.teacher)
-                            remainingTokens.all { token -> normTitle.contains(token) || normTeacher.contains(token) }
+                        dateLessons = dateLessons.filter { idx ->
+                            remainingTokens.all { token -> idx.normTitle.contains(token) || idx.normTeacher.contains(token) }
                         }
                     }
-                    val sorted = dateLessons.sortedBy { it.startTime }
+                    val sorted = dateLessons.map { it.lesson }.sortedBy { it.startTime }
                     results.addAll(sorted.map { SearchResultItem.LessonCard(it) })
                 }
                 // Д. Предмет / Общий текстовый поиск
                 else {
-                    val matchingLessons = lessons.filter { lesson ->
-                        val normTitle = SearchEngine.normalize(lesson.title)
-                        val normTeacher = SearchEngine.normalize(lesson.teacher)
-                        val normRoom = SearchEngine.normalize(lesson.room)
-                        val normType = SearchEngine.normalize(lesson.type)
-
+                    val matchingLessons = indexedLessons.filter { idx ->
                         initialTokens.all { token ->
-                            normTitle.contains(token) ||
-                            normTeacher.contains(token) ||
-                            normRoom.contains(token) ||
-                            normType.contains(token) ||
-                            SearchEngine.isFuzzyMatch(token, normTitle) ||
-                            SearchEngine.isFuzzyMatch(token, normTeacher)
+                            idx.normTitle.contains(token) ||
+                                idx.normTeacher.contains(token) ||
+                                idx.normRoom.contains(token) ||
+                                idx.normType.contains(token) ||
+                                SearchEngine.isFuzzyMatchWords(token, idx.titleWords) ||
+                                SearchEngine.isFuzzyMatchWords(token, idx.teacherWords)
                         }
-                    }
+                    }.map { it.lesson }
 
                     val sorted = SearchEngine.sortLessonsByRelevanceAndDate(matchingLessons, initialTokens)
                     results.addAll(sorted.map { SearchResultItem.LessonCard(it) })

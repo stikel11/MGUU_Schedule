@@ -8,7 +8,9 @@ import com.mguuschedule.model.EducationLevel
 import com.mguuschedule.model.Group
 import com.mguuschedule.model.LessonEntity
 import com.mguuschedule.util.AppLogger
+import com.mguuschedule.util.NetworkClient
 import com.mguuschedule.util.ScheduleParser
+import com.mguuschedule.widget.NextLessonWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,16 +18,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
+import java.io.File
 import java.net.URLEncoder
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class ScheduleSyncResult(
     val lessons: List<LessonEntity>,
@@ -43,7 +40,6 @@ class ScheduleRepository(private val context: Context, private val database: App
         const val SCHEDULE_API_BASE = "https://schedule.mguu.ru/api/v1/schedule"
         private const val SCHEDULE_ORIGIN = "https://schedule.mguu.ru"
         private const val SCHEDULE_REFERER = "https://schedule.mguu.ru/schedule"
-        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val KEY_GROUPS_CACHE = "all_groups_cache_json"
         private const val KEY_GROUPS_CACHE_TS = "all_groups_cache_ts"
         private const val KEY_CACHED_GROUP_ID = "cached_schedule_group_id"
@@ -52,36 +48,28 @@ class ScheduleRepository(private val context: Context, private val database: App
         private val gson = Gson()
         private val GROUPS_TYPE = object : TypeToken<List<Group>>() {}.type
         private val SYNC_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-        private val TRUST_ALL_SSL_FACTORY by lazy {
-            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-            SSLContext.getInstance("SSL").apply {
-                init(null, trustAllCerts, SecureRandom())
-            }.socketFactory
-        }
     }
 
     private fun executeGetJson(url: String, timeoutMs: Int = 12_000): String {
-        val start = System.currentTimeMillis()
         AppLogger.d("API_REQ", "GET $url")
+        return NetworkClient.getString(
+            url = url,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Origin" to SCHEDULE_ORIGIN,
+                "Referer" to SCHEDULE_REFERER
+            ),
+            timeoutMs = timeoutMs
+        )
+    }
 
-        val jsonBody = Jsoup.connect(url)
-            .sslSocketFactory(TRUST_ALL_SSL_FACTORY)
-            .ignoreContentType(true)
-            .userAgent(USER_AGENT)
-            .header("Accept", "application/json")
-            .header("Origin", SCHEDULE_ORIGIN)
-            .referrer(SCHEDULE_REFERER)
-            .timeout(timeoutMs)
-            .execute()
-            .body()
-
-        val duration = System.currentTimeMillis() - start
-        AppLogger.d("API_RES", "GET $url -> ${duration}мс (${jsonBody.length} символов)")
-        return jsonBody
+    /**
+     * Удаляет устаревшие дубликаты расписания (`cache_*`) из SharedPreferences, чтобы освободить RAM.
+     */
+    private fun removeLegacyScheduleCacheBlobs(editor: android.content.SharedPreferences.Editor) {
+        cachePrefs.all.keys
+            .filter { it.startsWith("cache_") }
+            .forEach { editor.remove(it) }
     }
 
     /**
@@ -182,14 +170,15 @@ class ScheduleRepository(private val context: Context, private val database: App
             val nowMs = System.currentTimeMillis()
             val nowStr = LocalDateTime.now().format(SYNC_TIME_FORMATTER)
             prefs.edit().putString("last_sync_time", nowStr).apply()
-            // Синхронизируем снэпшот с ScheduleUpdateWorker и метаданными группы
-            cachePrefs.edit()
-                .putString("cache_$groupId", gson.toJson(remoteLessons))
-                .putString(KEY_CACHED_GROUP_ID, groupId)
-                .putLong(KEY_LAST_UPDATE_TIME, nowMs)
-                .apply()
+            cachePrefs.edit().apply {
+                removeLegacyScheduleCacheBlobs(this)
+                putString(KEY_CACHED_GROUP_ID, groupId)
+                putLong(KEY_LAST_UPDATE_TIME, nowMs)
+            }.apply()
 
-            AppLogger.d("API_PARSER", "Обновлено расписание в БД и кэше: ${remoteLessons.size} пар")
+            NextLessonWidget.updateAllWidgets(context)
+
+            AppLogger.d("API_PARSER", "Обновлено расписание в БД: ${remoteLessons.size} пар")
             ScheduleSyncResult(lessons = remoteLessons, fromNetwork = true)
         } else {
             val cachedLessons = dao.getAllLessons()
@@ -241,10 +230,12 @@ class ScheduleRepository(private val context: Context, private val database: App
     suspend fun clearDatabase() = withContext(Dispatchers.IO) {
         AppLogger.w("CACHE", "Локальный кэш расписания Room очищен")
         dao.clearSchedule()
-        cachePrefs.edit()
-            .remove(KEY_CACHED_GROUP_ID)
-            .remove(KEY_LAST_UPDATE_TIME)
-            .apply()
+        cachePrefs.edit().apply {
+            removeLegacyScheduleCacheBlobs(this)
+            remove(KEY_CACHED_GROUP_ID)
+            remove(KEY_LAST_UPDATE_TIME)
+        }.apply()
+        NextLessonWidget.updateAllWidgets(context)
     }
 
     suspend fun getLessonsCount(): Int {
@@ -253,6 +244,10 @@ class ScheduleRepository(private val context: Context, private val database: App
 
     suspend fun getUpcomingLessons(startDate: String = LocalDate.now().toString()): List<LessonEntity> {
         return dao.getUpcomingLessons(startDate)
+    }
+
+    suspend fun getLessonsInRange(startDate: String, endDate: String): List<LessonEntity> {
+        return dao.getLessonsInRange(startDate, endDate)
     }
 
     fun getTotalLessonsCountFlow() = dao.getTotalLessonsCountFlow()
@@ -325,7 +320,23 @@ class ScheduleRepository(private val context: Context, private val database: App
             )
         )
     }
-    suspend fun deleteMaterial(materialId: Long) = addonsDao.deleteMaterial(materialId)
+
+    suspend fun deleteMaterial(materialId: Long) = withContext(Dispatchers.IO) {
+        val material = addonsDao.getMaterialById(materialId)
+        if (material != null &&
+            !material.uriOrUrl.startsWith("http://", ignoreCase = true) &&
+            !material.uriOrUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            runCatching {
+                val file = File(material.uriOrUrl).canonicalFile
+                val filesDir = context.filesDir.canonicalFile
+                if (file.path.startsWith(filesDir.path) && file.exists()) {
+                    file.delete()
+                }
+            }
+        }
+        addonsDao.deleteMaterial(materialId)
+    }
 
     // Active Addons Overview
     fun getActiveAddonLessonKeysFlow() = addonsDao.getActiveAddonLessonKeysFlow()

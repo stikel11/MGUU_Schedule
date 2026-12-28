@@ -3,22 +3,16 @@ package com.mguuschedule.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonDeserializer
-import com.google.gson.JsonPrimitive
-import com.google.gson.JsonSerializer
-import com.google.gson.reflect.TypeToken
 import com.mguuschedule.model.Lesson
-import com.mguuschedule.model.LessonEntity
 import com.mguuschedule.model.toLesson
 import com.mguuschedule.repository.AppDatabase
 import com.mguuschedule.repository.ScheduleRepository
 import com.mguuschedule.util.AppLogger
 import com.mguuschedule.util.NotificationHelper
+import com.mguuschedule.widget.NextLessonWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -30,21 +24,6 @@ class ScheduleUpdateWorker(
 
     private val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
     private val cachePrefs = context.getSharedPreferences("schedule_cache", Context.MODE_PRIVATE)
-    
-    private val gson = GsonBuilder()
-        .registerTypeAdapter(LocalDate::class.java, JsonSerializer<LocalDate> { src, _, _ ->
-            JsonPrimitive(src.format(DateTimeFormatter.ISO_LOCAL_DATE))
-        })
-        .registerTypeAdapter(LocalDate::class.java, JsonDeserializer<LocalDate> { json, _, _ ->
-            LocalDate.parse(json.asString, DateTimeFormatter.ISO_LOCAL_DATE)
-        })
-        .registerTypeAdapter(LocalTime::class.java, JsonSerializer<LocalTime> { src, _, _ ->
-            JsonPrimitive(src.format(DateTimeFormatter.ISO_LOCAL_TIME))
-        })
-        .registerTypeAdapter(LocalTime::class.java, JsonDeserializer<LocalTime> { json, _, _ ->
-            LocalTime.parse(json.asString, DateTimeFormatter.ISO_LOCAL_TIME)
-        })
-        .create()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val groupId = prefs.getString("selected_group_id", null) ?: return@withContext Result.success()
@@ -66,7 +45,12 @@ class ScheduleUpdateWorker(
                 return@withContext Result.success()
             }
 
-            val oldLessonsMapped = getCachedLessons(groupId).mapNotNull { it.toLesson() }
+            val cachedGroupId = repository.getCachedGroupId()
+            val oldLessonsMapped = if (cachedGroupId == null || cachedGroupId == groupId) {
+                db.scheduleDao().getAllLessons().mapNotNull { it.toLesson() }
+            } else {
+                emptyList()
+            }
             val newLessonsMapped = newLessons.mapNotNull { it.toLesson() }
 
             // Защита от резко усеченного ответа сервера (например, сбой парсинга половины страницы)
@@ -78,7 +62,7 @@ class ScheduleUpdateWorker(
             // Отправка уведомлений об изменениях (только если был сохранен ранее непустой кэш)
             if (changesEnabled && oldLessonsMapped.isNotEmpty()) {
                 val diffsByDate = findDetailedChanges(oldLessonsMapped, newLessonsMapped)
-                
+
                 val today = LocalDate.now()
                 val tomorrow = today.plusDays(1)
                 @Suppress("DEPRECATION")
@@ -114,24 +98,30 @@ class ScheduleUpdateWorker(
                 }
             }
 
-            // Автоматически обновляем напоминания на сегодня и завтра
+            // Автоматически обновляем напоминания только на ближайшие 3 дня
             if (remindersEnabled) {
-                val today = LocalDate.now()
-                val tomorrow = today.plusDays(1)
-                newLessonsMapped.filter { it.date == today || it.date == tomorrow }.forEach { lesson ->
-                    NotificationHelper.scheduleClassReminder(applicationContext, lesson, reminderMinutes, groupId)
-                }
+                NotificationHelper.scheduleRemindersForWindow(
+                    context = applicationContext,
+                    lessons = newLessonsMapped,
+                    minutesBefore = reminderMinutes,
+                    groupId = groupId
+                )
             }
 
-            // Обновляем кэш только после успешного завершения всех операций
-            saveToCache(groupId, newLessons)
-            
-            // Синхронизируем базу данных, чтобы интерфейс увидел свежее расписание
+            // Синхронизируем базу данных (единый источник истины) и чистим устаревшие JSON-блобы
             db.scheduleDao().replaceAll(newLessons)
+            val nowMs = System.currentTimeMillis()
             val nowStr = java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
             prefs.edit().putString("last_sync_time", nowStr).apply()
-            
-            AppLogger.d("WORKER", "Расписание успешно обновлено в кэше и БД")
+            cachePrefs.edit().apply {
+                cachePrefs.all.keys.filter { it.startsWith("cache_") }.forEach { remove(it) }
+                putString("cached_schedule_group_id", groupId)
+                putLong("last_update_time", nowMs)
+            }.apply()
+
+            NextLessonWidget.updateAllWidgets(applicationContext)
+
+            AppLogger.d("WORKER", "Расписание успешно обновлено в БД и виджете")
             Result.success()
         } catch (e: Exception) {
             AppLogger.e("WORKER", "Ошибка в Worker: ${e.message}", e)
@@ -139,30 +129,13 @@ class ScheduleUpdateWorker(
         }
     }
 
-    private fun getCachedLessons(groupId: String): List<LessonEntity> {
-        val json = cachePrefs.getString("cache_$groupId", null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<LessonEntity>>() {}.type
-            gson.fromJson(json, type)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun saveToCache(groupId: String, lessons: List<LessonEntity>) {
-        val json = gson.toJson(lessons)
-        cachePrefs.edit().putString("cache_$groupId", json).putLong("last_update_time", System.currentTimeMillis()).apply()
-    }
-
     private fun findDetailedChanges(old: List<Lesson>, new: List<Lesson>): Map<LocalDate, List<String>> {
         val changes = mutableMapOf<LocalDate, MutableList<String>>()
-        
+
         fun String.normalize(): String = this.replace("\u00A0", " ").replace(Regex("\\s+"), " ").trim()
 
-        fun lessonKey(l: Lesson): String = "${l.date}_${l.number}_${l.startTime}"
-
-        val oldMap = old.associateBy { lessonKey(it) }
-        val newMap = new.associateBy { lessonKey(it) }
+        val oldMap = old.associateBy { it.lessonKey }
+        val newMap = new.associateBy { it.lessonKey }
         
         val today = LocalDate.now()
 
@@ -172,7 +145,7 @@ class ScheduleUpdateWorker(
         // 1. Проверяем изменения и отмены пар
         old.forEach { oldLesson ->
             if (oldLesson.date >= today) {
-                val key = lessonKey(oldLesson)
+                val key = oldLesson.lessonKey
                 val newLesson = newMap[key]
                 
                 if (newLesson == null) {
@@ -202,7 +175,7 @@ class ScheduleUpdateWorker(
         // 2. Проверяем новые добавленные пары
         new.forEach { newLesson ->
             if (newLesson.date >= today) {
-                val key = lessonKey(newLesson)
+                val key = newLesson.lessonKey
                 if (!oldMap.containsKey(key)) {
                     changes.getOrPut(newLesson.date) { mutableListOf() }.add("Новая пара ${newLesson.title.normalize()} в ${newLesson.startTime}")
                 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -370,7 +371,7 @@ fun DayItem(
         animationSpec = AppMotionScheme.fastEffectsSpec(),
         label = "labelColor"
     )
-    val backgroundColor by animateColorAsState(
+    val backgroundColorState = animateColorAsState(
         targetValue = when {
             isSelected -> MaterialTheme.colorScheme.primary
             isToday -> MaterialTheme.colorScheme.tertiaryContainer
@@ -379,9 +380,9 @@ fun DayItem(
         animationSpec = AppMotionScheme.fastEffectsSpec(),
         label = "bgColor"
     )
-    
+
     // Spatial Motion for scale transition
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isSelected) 1.02f else 0.96f,
         animationSpec = AppMotionScheme.fastSpatialSpec(),
         label = "scale"
@@ -393,11 +394,13 @@ fun DayItem(
         modifier = modifier
             .height(76.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scaleState.value
+                scaleY = scaleState.value
             }
             .clip(RoundedCornerShape(22.dp))
-            .background(backgroundColor)
+            .drawBehind {
+                drawRect(backgroundColorState.value)
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

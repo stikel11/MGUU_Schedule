@@ -49,8 +49,12 @@ object ScheduleImageRenderer {
         CoroutineScope(Dispatchers.IO).launch {
             val bitmap = renderDayScheduleBitmap(context, date, lessons, isDarkTheme, shareStyle)
             val file = File(context.cacheDir, "shared_schedule.png")
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            try {
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            } finally {
+                bitmap.recycle()
             }
 
             val uri = FileProvider.getUriForFile(
@@ -324,11 +328,17 @@ object ScheduleImageRenderer {
                 cardY += titleLayout.height + 40f
 
                 // Teacher & Room
-                val teacherText = if (lesson.teacher.isNotBlank()) lesson.teacher else "Преподаватель не указан"
-                canvas.drawText(teacherText, cardX + 32f, cardY, teacherPaint)
-
                 val roomText = if (lesson.room.isNotBlank()) formatClassroom(lesson.room) else "—"
                 val roomWidth = roomPaint.measureText(roomText)
+                val maxTeacherWidth = ((width - padding - 32) - roomWidth - (cardX + 32f) - 24f).coerceAtLeast(80f)
+                val rawTeacher = if (lesson.teacher.isNotBlank()) lesson.teacher else "Преподаватель не указан"
+                val teacherText = android.text.TextUtils.ellipsize(
+                    rawTeacher,
+                    teacherPaint,
+                    maxTeacherWidth,
+                    android.text.TextUtils.TruncateAt.END
+                ).toString()
+                canvas.drawText(teacherText, cardX + 32f, cardY, teacherPaint)
                 canvas.drawText(roomText, (width - padding - 32) - roomWidth, cardY, roomPaint)
 
                 currentY += cardHeight + 28f

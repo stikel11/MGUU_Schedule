@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val title = intent.getStringExtra("title") ?: "Скоро пара"
+        val rawSubject = intent.getStringExtra("rawSubject") ?: title
         val time = intent.getStringExtra("time") ?: ""
         val room = intent.getStringExtra("room") ?: ""
         val id = intent.getIntExtra("id", 0)
@@ -32,8 +33,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (date != null) {
                     val db = AppDatabase.getDatabase(context)
                     // ПРОВЕРКА 1: Проверяем, существует ли еще эта пара в расписании (не отменена/перенесена ли)
-                    val lessonExists = db.scheduleDao().getUpcomingLessons(date).any {
-                        it.date == date && it.startTime == time && it.subject == title
+                    val lessonExists = db.scheduleDao().getLessonsInRange(date, date).any {
+                        it.startTime == time && (it.subject == rawSubject || title.startsWith(it.subject))
                     }
 
                     if (!lessonExists) {

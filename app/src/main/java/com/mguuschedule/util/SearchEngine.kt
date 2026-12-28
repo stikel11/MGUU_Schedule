@@ -2,6 +2,7 @@ package com.mguuschedule.util
 
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.mguuschedule.model.AcademicPeriod
 import com.mguuschedule.model.CampusTeacher
 import com.mguuschedule.model.ControlPoint
 import com.mguuschedule.model.Lesson
@@ -13,6 +14,7 @@ import java.time.LocalTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
 
 sealed class SearchResultItem {
     data class TeacherCard(
@@ -55,15 +57,27 @@ sealed class SearchResultItem {
 
 object SearchEngine {
 
+    data class IndexedLesson(
+        val lesson: Lesson,
+        val normTitle: String,
+        val titleWords: List<String>,
+        val normTeacher: String,
+        val teacherWords: List<String>,
+        val normRoom: String,
+        val normType: String
+    )
+
     private val localeRu = Locale("ru")
     private val gson = Gson()
     private val SUBJECTS_LIST_TYPE = object : TypeToken<List<SubjectScore>>() {}.type
+    private val PERIODS_LIST_TYPE = object : TypeToken<List<AcademicPeriod>>() {}.type
     private val CONTROL_POINTS_MAP_TYPE = object : TypeToken<Map<String, List<ControlPoint>>>() {}.type
     private val NORMALIZE_CHAR_REGEX = Regex("[^a-zа-я0-9\\s./\\-]")
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val SUBGROUP_SUFFIX_REGEX = Regex("\\((?:[^)]*(?:подгр|п/г|группа)[^)]*)\\)", RegexOption.IGNORE_CASE)
     private val SUBJECT_TYPE_SUFFIX_REGEX = Regex(",\\s*(лекция|семинар|практика|лаб|лабораторная|экзамен|зачет).*$", RegexOption.IGNORE_CASE)
     private val SUBJECT_CHAR_REGEX = Regex("[^a-zа-я0-9\\s]")
-    private val BASE_YEAR_REGEX = Regex("^(\\d{4})")
+    private val ACADEMIC_YEAR_REGEX = Regex("(20\\d{2})")
     private val DATE_REGEX = Regex("^(\\d{1,2})[./\\-](\\d{1,2})(?:[./\\-](\\d{2,4}))?$")
     private val ROOM_REGEX = Regex("^(?:ауд|аудитория)?\\.?\\s*([1-5]\\d{2}[а-я]?)$", RegexOption.IGNORE_CASE)
     private val SIMPLE_NUM_REGEX = Regex("^([1-5]\\d{2}[а-я]?)$")
@@ -95,10 +109,27 @@ object SearchEngine {
     fun normalizeSubjectName(title: String): String {
         return title.lowercase(Locale.ROOT)
             .replace("ё", "е")
+            .replace(SUBGROUP_SUFFIX_REGEX, "")
             .replace(SUBJECT_TYPE_SUFFIX_REGEX, "")
             .replace(SUBJECT_CHAR_REGEX, "")
             .replace(WHITESPACE_REGEX, " ")
             .trim()
+    }
+
+    fun indexLessons(lessons: List<Lesson>): List<IndexedLesson> {
+        return lessons.map { lesson ->
+            val normTitle = normalize(lesson.title)
+            val normTeacher = normalize(lesson.teacher)
+            IndexedLesson(
+                lesson = lesson,
+                normTitle = normTitle,
+                titleWords = normTitle.split(" ").filter { it.isNotBlank() },
+                normTeacher = normTeacher,
+                teacherWords = normTeacher.split(" ").filter { it.isNotBlank() },
+                normRoom = normalize(lesson.room),
+                normType = normalize(lesson.type)
+            )
+        }
     }
 
     fun parseControlPointDate(dateStr: String, fallbackYear: Int = LocalDate.now().year): LocalDate? {
@@ -117,6 +148,24 @@ object SearchEngine {
             return runCatching { LocalDate.of(year, month, day) }.getOrNull()
         }
         return null
+    }
+
+    private fun resolveAcademicStartYear(ratingEntity: RatingEntity): Int {
+        val periods: List<AcademicPeriod> = runCatching {
+            gson.fromJson<List<AcademicPeriod>>(ratingEntity.availableYearsJson, PERIODS_LIST_TYPE)
+        }.getOrDefault(emptyList())
+
+        val selectedPeriod = periods.firstOrNull { it.id == ratingEntity.yearId }
+            ?: periods.firstOrNull { it.isSelected }
+
+        val fromTitle = selectedPeriod?.title?.let { ACADEMIC_YEAR_REGEX.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        if (fromTitle != null) return fromTitle
+
+        val fromYearId = ACADEMIC_YEAR_REGEX.find(ratingEntity.yearId)?.groupValues?.get(1)?.toIntOrNull()
+        if (fromYearId != null) return fromYearId
+
+        val today = LocalDate.now()
+        return if (today.monthValue >= 8) today.year else today.year - 1
     }
 
     fun computeLessonControlPointsMap(
@@ -141,20 +190,19 @@ object SearchEngine {
         )
 
         val allParsedCPs = mutableListOf<ParsedCP>()
-        
-        // Определяем базовый год из yearId (например "2026_2027")
-        val baseYear = BASE_YEAR_REGEX.find(ratingEntity.yearId)?.groupValues?.get(1)?.toIntOrNull() ?: LocalDate.now().year
+        val academicStartYear = resolveAcademicStartYear(ratingEntity)
 
         subjects.forEach { subject ->
             val points = controlPointsMap[subject.detailUrl] ?: emptyList()
             val normSubject = normalizeSubjectName(subject.title)
             points.forEach { cp ->
-                // Если дата КТ имеет месяц от 1 до 8 (весенний семестр), год скорее всего baseYear + 1
-                // Для осеннего семестра (9-12) год = baseYear. Это эвристика для fallbackYear.
-                val monthStr = cp.date.split('.', '/').getOrNull(1)
-                val isSpringMonth = (monthStr?.toIntOrNull() ?: 9) < 9
-                val fallbackYear = if (isSpringMonth && ratingEntity.yearId.contains("_")) baseYear + 1 else baseYear
-                
+                val month = cp.date.trim().replace('/', '.').replace('-', '.').split('.').getOrNull(1)?.toIntOrNull()
+                val fallbackYear = if (month != null && month in 1..7) {
+                    academicStartYear + 1
+                } else {
+                    academicStartYear
+                }
+
                 val parsedDate = parseControlPointDate(cp.date, fallbackYear)
                 if (parsedDate != null) {
                     allParsedCPs.add(ParsedCP(subject.title, normSubject, cp, parsedDate))
@@ -165,7 +213,7 @@ object SearchEngine {
         if (allParsedCPs.isEmpty()) return emptyMap()
 
         val lessonsGrouped = lessons.groupBy { lesson ->
-            Pair(normalizeSubjectName(lesson.title), lesson.date)
+            Pair(normalizeSubjectName(lesson.rawSubject), lesson.date)
         }
 
         val resultMap = mutableMapOf<String, MutableList<ControlPoint>>()
@@ -175,7 +223,7 @@ object SearchEngine {
             if (matchingLessons.isEmpty()) return@forEach
 
             val cpNameLower = pcp.point.pointName.lowercase(Locale.ROOT)
-            
+
             val typeMatches = matchingLessons.filter { lesson ->
                 val typeLower = lesson.type.lowercase(Locale.ROOT)
                 when {
@@ -187,16 +235,16 @@ object SearchEngine {
                 }
             }
 
-            if (typeMatches.size == 1) {
-                val lesson = typeMatches[0]
-                val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-                resultMap.getOrPut(lessonKey) { mutableListOf() }.add(pcp.point)
-            } else if (typeMatches.isEmpty() && matchingLessons.size == 1) {
-                val lesson = matchingLessons[0]
-                val typeLower = lesson.type.lowercase(Locale.ROOT)
-                if (!typeLower.contains("лекц")) {
-                    val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-                    resultMap.getOrPut(lessonKey) { mutableListOf() }.add(pcp.point)
+            val matchedLesson = when {
+                typeMatches.size == 1 -> typeMatches[0]
+                typeMatches.isEmpty() && matchingLessons.size == 1 && !matchingLessons[0].type.contains("лекц", ignoreCase = true) -> matchingLessons[0]
+                else -> null
+            }
+
+            if (matchedLesson != null) {
+                resultMap.getOrPut(matchedLesson.lessonKey) { mutableListOf() }.add(pcp.point)
+                if (matchedLesson.legacyLessonKey != matchedLesson.lessonKey) {
+                    resultMap.getOrPut(matchedLesson.legacyLessonKey) { mutableListOf() }.add(pcp.point)
                 }
             }
         }
@@ -206,7 +254,7 @@ object SearchEngine {
 
     fun deduplicateLessons(lessons: List<Lesson>): List<Lesson> {
         return lessons.distinctBy {
-            it.title.trim() + "_" + it.teacher.trim() + "_" + it.room.trim() + "_" + it.date.toString() + "_" + it.startTime.toString()
+            "${it.title.trim()}_${it.teacher.trim()}_${it.room.trim()}_${it.date}_${it.startTime}"
         }
     }
 
@@ -228,19 +276,30 @@ object SearchEngine {
         return dp[s2.length]
     }
 
+    fun isFuzzyMatchWords(token: String, words: List<String>): Boolean {
+        if (token.isEmpty()) return false
+        for (word in words) {
+            if (word.contains(token)) return true
+        }
+        if (token.length < 4) return false
+        val maxDist = if (token.length <= 5) 1 else 2
+        for (word in words) {
+            if (word.length < 3) continue
+            if (abs(word.length - token.length) <= maxDist) {
+                if (levenshteinDistance(token, word) <= maxDist) return true
+            } else if (word.length > token.length) {
+                val prefix = word.substring(0, token.length)
+                if (levenshteinDistance(token, prefix) <= maxDist) return true
+            }
+        }
+        return false
+    }
+
     fun isFuzzyMatch(token: String, targetWord: String): Boolean {
         if (targetWord.contains(token)) return true
         if (token.length < 4) return false
-        val maxDist = if (token.length <= 5) 1 else 2
-        if (targetWord.length >= token.length) {
-            for (i in 0..(targetWord.length - token.length)) {
-                val sub = targetWord.substring(i, minOf(i + token.length, targetWord.length))
-                if (levenshteinDistance(token, sub) <= maxDist) return true
-            }
-        } else {
-            if (levenshteinDistance(token, targetWord) <= maxDist) return true
-        }
-        return false
+        val words = if (targetWord.contains(' ')) targetWord.split(' ').filter { it.isNotBlank() } else listOf(targetWord)
+        return isFuzzyMatchWords(token, words)
     }
 
     fun parseDateFromQuery(tokens: List<String>): Pair<LocalDate?, List<String>> {

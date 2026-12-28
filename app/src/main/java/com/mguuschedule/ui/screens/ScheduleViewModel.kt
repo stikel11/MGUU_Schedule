@@ -87,7 +87,12 @@ class ScheduleViewModel(
             runCatching {
                 val mapped = entities.mapNotNull { it.toLesson() }
                 lessonsByIdCache = mapped.associateBy { it.id }
-                lessonsByKeyCache = mapped.associateBy { "${it.date}_${it.number}_${it.startTime}" }
+                val keyMap = HashMap<String, Lesson>(mapped.size * 2)
+                mapped.forEach { lesson ->
+                    keyMap[lesson.lessonKey] = lesson
+                    keyMap.putIfAbsent(lesson.legacyLessonKey, lesson)
+                }
+                lessonsByKeyCache = keyMap
                 mapped
             }.getOrDefault(emptyList())
         }
@@ -293,21 +298,25 @@ class ScheduleViewModel(
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val todayStr = LocalDate.now().toString()
-                val upcomingEntities = scheduleRepository.getUpcomingLessons(todayStr)
+                val today = LocalDate.now()
+                val endDate = today.plusDays(2)
+                val upcomingEntities = scheduleRepository.getLessonsInRange(today.toString(), endDate.toString())
                 val minutesBefore = appPrefs.getInt("reminder_time", 15)
                 val upcomingLessons = upcomingEntities.mapNotNull { it.toLesson() }
-                
+
                 if (enabled) {
-                    upcomingLessons.forEach { lesson ->
-                        NotificationHelper.scheduleClassReminder(getApplication(), lesson, minutesBefore, currentGroupId)
-                    }
+                    NotificationHelper.scheduleRemindersForWindow(
+                        context = getApplication(),
+                        lessons = upcomingLessons,
+                        minutesBefore = minutesBefore,
+                        groupId = currentGroupId
+                    )
                 }
-                
-                val todayLessons = upcomingLessons.filter { it.date.isEqual(LocalDate.now()) }
+
+                val todayLessons = upcomingLessons.filter { it.date.isEqual(today) }
                 LiveUpdateManager.scheduleLiveUpdatesForDay(getApplication(), todayLessons, currentGroupId)
-                
-                AppLogger.d("SCHEDULE_TRACE", "Запланированы напоминания и Live Updates для ${upcomingLessons.size} будущих пар из БД")
+
+                AppLogger.d("SCHEDULE_TRACE", "Запланированы напоминания и Live Updates для ${upcomingLessons.size} пар в окне 3 дней")
             } catch (e: Exception) {
                 AppLogger.e("SCHEDULE_TRACE", "Ошибка автопланирования напоминаний: ${e.message}", e)
             }
@@ -344,7 +353,7 @@ class ScheduleViewModel(
     fun getLessonById(id: String): Lesson? {
         if (id.contains("_")) {
             return lessonsByKeyCache[id]
-                ?: lessonsForSelectedDay.value.find { "${it.date}_${it.number}_${it.startTime}" == id }
+                ?: lessonsForSelectedDay.value.find { it.lessonKey == id || it.legacyLessonKey == id }
         }
         return lessonsByIdCache[id] ?: lessonsForSelectedDay.value.find { it.id == id }
     }

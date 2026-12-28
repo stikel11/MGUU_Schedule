@@ -14,5 +14,13 @@ data class Lesson(
     val teacher: String,
     val room: String,
     val date: LocalDate,
-    val number: Int
-)
+    val number: Int,
+    val subgroup: String = "",
+    val rawSubject: String = title
+) {
+    val lessonKey: String
+        get() = if (subgroup.isNotBlank()) "${date}_${number}_${startTime}_${subgroup}" else "${date}_${number}_${startTime}"
+
+    val legacyLessonKey: String
+        get() = "${date}_${number}_${startTime}"
+}

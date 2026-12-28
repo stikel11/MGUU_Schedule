@@ -10,21 +10,16 @@ import com.mguuschedule.model.GroupRatingPage
 import com.mguuschedule.model.StudentRating
 import com.mguuschedule.model.SubjectScore
 import com.mguuschedule.util.AppLogger
+import com.mguuschedule.util.NetworkClient
 import com.mguuschedule.util.SearchEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import org.jsoup.Jsoup
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 import kotlin.math.roundToInt
 
 class RatingRepository(
@@ -46,7 +41,6 @@ class RatingRepository(
         const val RATING_API_BASE = "https://schedule.mguu.ru/api/v1/rating"
         private const val RATING_ORIGIN = "https://schedule.mguu.ru"
         private const val RATING_REFERER = "https://schedule.mguu.ru/rating"
-        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val TIMEOUT_MS = 12_000
         private const val DEFAULT_YEAR_ID = "000000033"
         private const val DEFAULT_SEM_ID = "0"
@@ -60,17 +54,6 @@ class RatingRepository(
 
         @Volatile
         private var cachedYearsData: CachedYearsData? = null
-
-        private val TRUST_ALL_SSL_FACTORY by lazy {
-            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-            SSLContext.getInstance("SSL").apply {
-                init(null, trustAllCerts, SecureRandom())
-            }.socketFactory
-        }
     }
 
     suspend fun getCachedRating(groupId: String, zachetka: String = "", yearId: String = "", semId: String = ""): RatingEntity? {
@@ -510,9 +493,9 @@ class RatingRepository(
 
     private fun isHeaderOrSummaryRow(text: String): Boolean {
         val lower = normalizeText(text).lowercase()
-        return lower.contains("сводный рейтинг") || lower == "итого" || lower.contains("модуль 1") ||
-            lower.contains("модуль 2") || lower.contains("модуль") || lower == "всего" ||
-            lower.contains("фио") || lower.contains("зачетка") || lower.contains("студент")
+        return lower == "сводный рейтинг" || lower == "итого" || lower == "всего" ||
+            lower == "модуль 1" || lower == "модуль 2" ||
+            lower == "фио" || lower == "зачетка" || lower == "студент"
     }
 
     private fun normalizeText(text: String): String {
@@ -539,26 +522,17 @@ class RatingRepository(
     }
 
     private fun fetchJson(url: String): String {
-        val start = System.currentTimeMillis()
         AppLogger.d("API_REQ", "GET $url")
-
-        val connection = Jsoup.connect(url)
-            .ignoreContentType(true)
-            .userAgent(USER_AGENT)
-            .referrer(RATING_REFERER)
-            .header("Origin", RATING_ORIGIN)
-            .header("Accept", "application/json")
-            .header("Accept-Language", "ru-RU,ru;q=0.9")
-            .timeout(TIMEOUT_MS)
-            .followRedirects(true)
-
-        runCatching {
-            connection.sslSocketFactory(TRUST_ALL_SSL_FACTORY)
-        }
-
-        val body = connection.execute().body()
-        val duration = System.currentTimeMillis() - start
-        AppLogger.d("API_RES", "GET $url -> ${duration}мс (${body.length} символов)")
-        return body
+        return NetworkClient.getString(
+            url = url,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Accept-Language" to "ru-RU,ru;q=0.9",
+                "Origin" to RATING_ORIGIN,
+                "Referer" to RATING_REFERER
+            ),
+            timeoutMs = TIMEOUT_MS,
+            allowErrorBody = true
+        )
     }
 }

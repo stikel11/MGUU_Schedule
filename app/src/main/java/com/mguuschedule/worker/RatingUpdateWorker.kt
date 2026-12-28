@@ -17,8 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 class RatingUpdateWorker(
     context: Context,
@@ -32,9 +33,14 @@ class RatingUpdateWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val groupId = prefs.getString("selected_group_id", "000000283") ?: "000000283"
-        val groupName = prefs.getString("selected_group_name", "25М-УГКП21") ?: "25М-УГКП21"
-        val savedZachetka = prefs.getString("selected_zachetka", "") ?: ""
+        val groupId = prefs.getString("selected_group_id", null)?.trim().orEmpty()
+        val groupName = prefs.getString("selected_group_name", null)?.trim().orEmpty()
+        val savedZachetka = prefs.getString("selected_zachetka", null)?.trim().orEmpty()
+
+        if (groupId.isEmpty() || savedZachetka.isEmpty()) {
+            AppLogger.d("RATING_WORKER", "Группа или номер зачётки не выбраны — пропускаем фоновую проверку БРС")
+            return@withContext Result.success()
+        }
 
         AppLogger.d("RATING_WORKER", "Старт фоновой глубокой проверки БРС для группы $groupId ($groupName)")
 
@@ -48,26 +54,29 @@ class RatingUpdateWorker(
                 return@withContext Result.success()
             }
 
-            val selectedStudent = if (savedZachetka.isNotBlank()) {
-                students.find { it.zachetka.equals(savedZachetka, ignoreCase = true) } ?: students.first()
-            } else {
-                students.first()
-            }
+            val selectedStudent = students.find { it.zachetka.equals(savedZachetka, ignoreCase = true) }
+                ?: run {
+                    AppLogger.w("RATING_WORKER", "Студент $savedZachetka не найден в списке группы $groupId")
+                    return@withContext Result.success()
+                }
 
             val newSubjects = repository.parseStudentSubjects(selectedStudent.detailUrl)
 
             val activeYearId = ratingPage.availableYears.find { it.isSelected }?.id ?: ""
             val activeSemId = ratingPage.availableSemesters.find { it.isSelected }?.id ?: ""
 
-            // Параллельный сбор детальных контрольных точек для каждого предмета
+            // Ограничиваем параллелизм до 4 одновременных запросов контрольных точек
+            val semaphore = Semaphore(4)
             val newControlPointsMap: Map<String, List<ControlPoint>> = coroutineScope {
                 newSubjects
                     .filter { it.detailUrl.isNotBlank() }
                     .map { subject ->
                         async {
-                            val points = runCatching { repository.parseControlPoints(subject.detailUrl) }
-                                .getOrDefault(emptyList())
-                            subject.detailUrl to points
+                            semaphore.withPermit {
+                                val points = runCatching { repository.parseControlPoints(subject.detailUrl) }
+                                    .getOrDefault(emptyList())
+                                subject.detailUrl to points
+                            }
                         }
                     }
                     .awaitAll()
@@ -93,7 +102,8 @@ class RatingUpdateWorker(
                 runCatching { gson.fromJson<Map<String, List<ControlPoint>>>(it, oldPointsMapType) }.getOrNull()
             } ?: emptyMap()
 
-            var notificationId = 2000
+            // Отдельный диапазон notificationId (3000+), чтобы не перезатирать уведомления расписания (2000+)
+            var notificationId = 3000
 
             fun formatScore(score: Float?): String {
                 if (score == null) return "—"
@@ -107,7 +117,10 @@ class RatingUpdateWorker(
             // Детальная сверка старых данных с новыми
             if (oldSubjects.isNotEmpty()) {
                 for (subject in newSubjects) {
-                    val oldSubject = oldSubjects.find { it.title.equals(subject.title, ignoreCase = true) }
+                    val oldSubject = oldSubjects.find {
+                        it.title.equals(subject.title, ignoreCase = true) &&
+                            it.controlType.equals(subject.controlType, ignoreCase = true)
+                    }
 
                     if (oldSubject == null) {
                         // Появился новый предмет
@@ -204,7 +217,7 @@ class RatingUpdateWorker(
             )
             ratingDao.saveRatingCache(newCache)
             prefs.edit()
-                .putString("rating_latest_instant_cache_$groupId", gson.toJson(newCache))
+                .remove("rating_latest_instant_cache_$groupId")
                 .apply()
 
             AppLogger.d("RATING_WORKER", "Глубокая фоновая синхронизация БРС завершена")

@@ -1836,8 +1836,9 @@ private fun EmbeddedMoodleWebView(
                         loadWithOverviewMode = true
                         builtInZoomControls = true
                         displayZoomControls = false
-                        allowFileAccess = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     }
 
                     webViewClient = object : WebViewClient() {
@@ -1856,7 +1857,11 @@ private fun EmbeddedMoodleWebView(
                             val scheme = reqUri.scheme?.lowercase()
                             if (scheme != "http" && scheme != "https") {
                                 runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, reqUri))
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW, reqUri).apply {
+                                            addCategory(Intent.CATEGORY_BROWSABLE)
+                                        }
+                                    )
                                 }
                                 return true
                             }

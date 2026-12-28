@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "lessons",
-    indices = [Index(value = ["date", "lessonNumber", "startTime"], unique = true)]
+    indices = [Index(value = ["date", "lessonNumber", "startTime", "subgroup", "subject"], unique = true)]
 )
 data class LessonEntity(
     @PrimaryKey(autoGenerate = true)
@@ -18,5 +18,6 @@ data class LessonEntity(
     val subject: String,
     val teacher: String,
     val classroom: String,
-    val type: String
+    val type: String,
+    val subgroup: String = ""
 )

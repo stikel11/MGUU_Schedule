@@ -150,24 +150,30 @@ class MoodleViewModel(
         }
     }
 
+    private var pendingPassport: String? = null
+
     fun startSsoLogin() {
         errorMessage = null
         val passport = UUID.randomUUID().toString().replace("-", "").take(16)
+        pendingPassport = passport
         ssoLaunchUrl = repository.buildSsoLaunchUrl(passport)
     }
 
     fun cancelSsoLogin() {
+        pendingPassport = null
         ssoLaunchUrl = null
     }
 
     fun onSsoCallbackUrl(callbackUrl: String) {
         if (isLoggingIn) return
+        val passport = pendingPassport
+        pendingPassport = null
         ssoLaunchUrl = null
         viewModelScope.launch {
             isLoggingIn = true
             errorMessage = null
             try {
-                val newSession = repository.completeSsoLogin(callbackUrl)
+                val newSession = repository.completeSsoLogin(callbackUrl, expectedPassport = passport)
                 session = newSession
                 activeTab = MoodleTab.COURSES
                 refreshDashboard(showPullRefresh = false)
@@ -315,7 +321,7 @@ class MoodleViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
+                val lessonKey = lesson.lessonKey
                 repository.attachToLesson(
                     lessonKey = lessonKey,
                     title = title,

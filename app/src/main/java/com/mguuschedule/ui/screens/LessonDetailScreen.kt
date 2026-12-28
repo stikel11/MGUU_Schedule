@@ -86,7 +86,7 @@ class LessonDetailViewModel(
 ) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
     private val repository = ScheduleRepository(application, database)
-    private val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
+    private val lessonKey = lesson.lessonKey
 
     val noteFlow = repository.getNoteFlow(lessonKey)
     val tasksFlow = repository.getTasksFlow(lessonKey)
@@ -490,8 +490,12 @@ fun MaterialItemRow(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isRemoteUrl = remember(item.uriOrUrl) {
+        item.uriOrUrl.startsWith("http://", ignoreCase = true) ||
+            item.uriOrUrl.startsWith("https://", ignoreCase = true)
+    }
     val isImage = remember(item) { isImageMaterial(item) }
-    val thumbnailBitmap = if (isImage) rememberImageThumbnail(item.uriOrUrl, targetSizePx = 160) else null
+    val thumbnailBitmap = if (isImage && !isRemoteUrl) rememberImageThumbnail(item.uriOrUrl, targetSizePx = 160) else null
     val tintedBg = MaterialTheme.colorScheme.surfaceContainerHigh
 
     val metaText = remember(item) {
@@ -748,8 +752,7 @@ fun LessonDetailScreen(
         } else {
             withContext(Dispatchers.Default) {
                 val map = SearchEngine.computeLessonControlPointsMap(listOf(lesson), entity)
-                val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-                map[lessonKey] ?: emptyList()
+                map[lesson.lessonKey] ?: map[lesson.legacyLessonKey] ?: emptyList()
             }
         }
     }
@@ -1267,25 +1270,10 @@ fun LessonDetailScreen(
                                     item = item,
                                     onClick = {
                                         haptic.click()
-                                        if (isImageMaterial(item)) {
+                                        if (isImageMaterial(item) && !item.uriOrUrl.startsWith("http", ignoreCase = true)) {
                                             previewImageItem = item
-                                        } else if (item.type == "URL") {
-                                            runCatching {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.uriOrUrl))
-                                                context.startActivity(intent)
-                                            }
                                         } else {
-                                            runCatching {
-                                                val file = File(item.uriOrUrl)
-                                                if (file.exists()) {
-                                                    val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                        setDataAndType(contentUri, item.mimeType ?: "*/*")
-                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                    }
-                                                    context.startActivity(Intent.createChooser(intent, "Открыть материал"))
-                                                }
-                                            }
+                                            com.mguuschedule.util.MaterialOpenHelper.openMaterial(context, item)
                                         }
                                     },
                                     onDelete = {

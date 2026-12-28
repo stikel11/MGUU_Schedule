@@ -15,8 +15,11 @@ abstract class ScheduleDao {
     @Query("SELECT * FROM lessons")
     abstract fun getAllLessonsFlow(): Flow<List<LessonEntity>>
 
-    @Query("SELECT * FROM lessons WHERE date >= :startDate")
+    @Query("SELECT * FROM lessons WHERE date >= :startDate ORDER BY date ASC, startTime ASC, lessonNumber ASC")
     abstract suspend fun getUpcomingLessons(startDate: String): List<LessonEntity>
+
+    @Query("SELECT * FROM lessons WHERE date BETWEEN :startDate AND :endDate ORDER BY date ASC, startTime ASC, lessonNumber ASC")
+    abstract suspend fun getLessonsInRange(startDate: String, endDate: String): List<LessonEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertLessons(lessons: List<LessonEntity>): List<Long>

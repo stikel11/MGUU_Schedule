@@ -76,14 +76,13 @@ fun ScheduleScreen(
     
     val snackbarHostState = remember { SnackbarHostState() }
     
-    val currentDate = remember { LocalDate.now() }
-    
-    val currentTimeState = produceState(LocalTime.now()) {
+    val currentDateTimeState = produceState(LocalDate.now() to LocalTime.now()) {
         while (true) {
-            delay(60000)
-            value = LocalTime.now()
+            delay(60_000L)
+            value = LocalDate.now() to LocalTime.now()
         }
     }
+    val currentDate = currentDateTimeState.value.first
 
     val listState = rememberLazyListState()
     val lessons by viewModel.lessonsForSelectedDay.collectAsState()
@@ -238,15 +237,20 @@ fun ScheduleScreen(
                                     EmptySchedule()
                                 } else {
                                     lessonsForTargetDate.forEachIndexed { index, lesson ->
-                                        val lessonKey = "${lesson.date}_${lesson.number}_${lesson.startTime}"
-                                        val linkedCps = lessonControlPointsMap[lessonKey] ?: emptyList()
+                                        val linkedCps = lessonControlPointsMap[lesson.lessonKey]
+                                            ?: lessonControlPointsMap[lesson.legacyLessonKey]
+                                            ?: emptyList()
+                                        val summary = addonsMap[lesson.lessonKey]
+                                            ?: addonsMap[lesson.legacyLessonKey]
+                                        val hasAddon = activeAddonLessonKeys.contains(lesson.lessonKey) ||
+                                            activeAddonLessonKeys.contains(lesson.legacyLessonKey)
                                         LessonItemWithBreak(
                                             lesson = lesson,
                                             nextLesson = lessonsForTargetDate.getOrNull(index + 1),
-                                            currentTimeProvider = { currentTimeState.value },
+                                            currentTimeProvider = { currentDateTimeState.value.second },
                                             currentDate = currentDate,
-                                            hasAddon = activeAddonLessonKeys.contains(lessonKey),
-                                            addonSummary = addonsMap[lessonKey],
+                                            hasAddon = hasAddon,
+                                            addonSummary = summary,
                                             controlPoints = linkedCps,
                                             onClick = { onLessonClick(lesson) },
                                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -444,21 +448,6 @@ fun LessonRow(
 
     val hasFirstBlock = addonSummary?.hasTasks == true || addonSummary?.hasNote == true
     val hasSecondBlock = addonSummary?.hasMaterials == true
-    var revealStep by remember(lesson.id, lesson.date) { mutableIntStateOf(0) }
-
-    LaunchedEffect(lesson.id, lesson.date, hasFirstBlock, hasSecondBlock) {
-        if (hasFirstBlock || hasSecondBlock) {
-            revealStep = 0
-            delay(110L)
-            revealStep = 1
-            if (hasSecondBlock) {
-                delay(150L)
-                revealStep = 2
-            }
-        } else {
-            revealStep = 0
-        }
-    }
 
     Row(
         modifier = Modifier
@@ -697,7 +686,7 @@ fun LessonRow(
                 
                 // --- BENTO ADDONS FOOTER: BLOCK 1 (Tasks & Notes) ---
                 AnimatedVisibility(
-                    visible = revealStep >= 1 && (hasFirstBlock || hasSecondBlock),
+                    visible = hasFirstBlock,
                     enter = expandVertically(AppMotionScheme.defaultSpatialSpec()) + fadeIn(AppMotionScheme.fastEffectsSpec()),
                     exit = shrinkVertically(AppMotionScheme.defaultSpatialSpec()) + fadeOut(AppMotionScheme.fastEffectsSpec())
                 ) {
@@ -796,7 +785,7 @@ fun LessonRow(
 
                 // --- BENTO ADDONS FOOTER: BLOCK 2 (Materials) ---
                 AnimatedVisibility(
-                    visible = revealStep >= 2 && hasSecondBlock,
+                    visible = hasSecondBlock,
                     enter = expandVertically(AppMotionScheme.defaultSpatialSpec()) + fadeIn(AppMotionScheme.fastEffectsSpec()),
                     exit = shrinkVertically(AppMotionScheme.defaultSpatialSpec()) + fadeOut(AppMotionScheme.fastEffectsSpec())
                 ) {

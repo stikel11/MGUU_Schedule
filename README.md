@@ -1,119 +1,71 @@
 # MGUU Schedule
 
-An unofficial Android application for viewing and managing the class schedule of Moscow Metropolitan Governance University (MGUU).
+Неофициальное Android-приложение для просмотра и управления расписанием занятий Московского городского университета управления Правительства Москвы (МГУУ).
 
-## Status
+## Статус
 
-Latest version: 0.80 beta
+Текущая версия: `0.80 beta`
 
-This version may not work correctly and contains bugs.
-If you have used the app previously, cached data will display correctly, but new data will not be saved.
+- Расписание и рейтинг БРС загружаются напрямую из JSON API нового портала `https://schedule.mguu.ru/api/v1/`.
+- Поддерживается интеграция с СДО Moodle (`https://online.mguu.ru`): курсы, дедлайны, оценки, встроенный портал и прикрепление материалов к парам.
+- Локальные данные (заметки, задачи, материалы, кэш расписания и БРС) хранятся в Room с явными миграциями без потери пользовательских записей.
 
-There are currently problems with data parsing due to the transition to a new portal site.
+## Возможности
 
-## About
+- Просмотр расписания по дням и быстрый свайп между неделями
+- Корректная поддержка подгрупп в одном временном слоте
+- Подсветка текущей пары, оставшегося времени и перерывов
+- Напоминания о ближайших парах (окно планирования 3 дня)
+- Android Live Updates (Android 16+) и восстановление после перезагрузки устройства
+- Локальные заметки, задачи/дедлайны и прикреплённые материалы к парам
+- Рейтинг БРС с асинхронной подгрузкой контрольных точек и привязкой КТ к парам
+- Интеграция с СДО Moodle (SSO через Портал МГУУ и логин/пароль)
+- Учебный план, учёт посещаемости, поиск свободных аудиторий
+- Быстрый индексированный поиск по предметам, преподавателям, аудиториям, датам и КТ
+- Виджет ближайшей пары на рабочий стол (Glance)
+- Экспорт и отправка расписания дня в виде изображения
+- Интерактивные схемы этажей (WebP `drawable-nodpi`)
+- Локальный variable-шрифт `Inter` (работает офлайн и на устройствах без Google Play Services)
+- Офлайн-кэширование и фоновые обновления через WorkManager
 
-MGUU Schedule provides a convenient way to access the university schedule from an Android device.
-
-The application is designed around a simple principle: the schedule should be quick to access, easy to understand, and useful throughout the academic day.
-
-The project is developed using modern Android technologies and focuses on a clean interface, smooth interactions, and integration with Android system features.
-
-## Features
-
-- View the university class schedule
-- Quickly switch between study days
-- Swipe between dates
-- Current lesson information
-- Upcoming lesson notifications
-- Android Live Updates
-- Local notes for lessons
-- Deadlines and study tasks
-- Student rating / BRS information
-- Weather information
-- Automatic schedule updates
-- Schedule search
-- Share a day's schedule
-- Generate a schedule image
-- Edge-to-edge interface
-- Local caching for offline access
-
-## Screenshots
+## Скриншоты
 
 <img width="1214" height="1080" alt="Group 7" src="https://github.com/user-attachments/assets/3909fb11-f1e5-4b92-a675-e01aacbecbf9" />
 <img width="1214" height="1080" alt="Group 8" src="https://github.com/user-attachments/assets/b19b7f4f-681c-4ac0-b5b7-479461053bb0" />
 <img width="1214" height="1080" alt="Group 9" src="https://github.com/user-attachments/assets/c83af237-ba78-4afc-a98d-e5ce33c03965" />
 
-## Technology Stack
+## Стек технологий
 
-MGUU Schedule is written in Kotlin and built using modern Android development tools.
+- Kotlin, Jetpack Compose, Material 3
+- Navigation Compose, ViewModel, Kotlin Coroutines & Flow
+- Room (миграции схем) и WorkManager
+- OkHttp (HTTP/2, дисковый кэш, потоковая загрузка)
+- Gson, Jsoup (только для разбора HTML отзывов преподавателей и очистки HTML из Moodle)
+- Jetpack Glance (виджет рабочего стола)
+- Firebase Cloud Messaging и Remote Config (опционально, при наличии `app/google-services.json`)
 
-Main technologies:
+## Сборка и CI
 
-- Kotlin
-- Jetpack Compose
-- Material 3
-- AndroidX
-- Room
-- WorkManager
-- Kotlin Coroutines
-- Jetpack Navigation
-- DataStore
+Требуются JDK 21 и Android SDK (`compileSdk = 37`).
 
-The application also uses Android system APIs for notifications, Live Updates, background tasks, and other platform features.
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
 
-## Schedule Data
+Для релизной подписи создайте `keystore.properties` в корне проекта (или задайте переменные окружения `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`). Если файл не задан, релизная сборка использует debug-подпись для локального тестирования.
 
-MGUU does not provide a publicly available schedule API.
+## Установка
 
-Because of this, the application retrieves schedule data from the university's public portal:
+Готовые APK публикуются на странице [Releases](../../releases). Приложение также доступно в [RuStore](https://www.rustore.ru/catalog/app/com.mguuschedule).
 
-https://portal.mguu.ru
+> MGUU Schedule является неофициальным приложением и не аффилировано с МГУУ Правительства Москвы.
 
-The retrieved data is parsed and converted into the application's internal schedule model.
+## Конфиденциальность
 
-Schedule data is then stored locally, allowing the application to provide fast access to previously downloaded information without constantly requesting the university portal.
+Токены сессии СДО Moodle шифруются через Android Keystore (AES/GCM) и исключены из облачного автобэкапа. Прикреплённые к парам материалы из СДО не сохраняют токен в базе данных — он подставляется динамически при открытии.
 
-## Local Storage
+Не коммитьте пароли, ключи подписи (`*.jks`/`*.keystore`), `keystore.properties` и `app/google-services.json`.
 
-The application uses local storage for information such as:
+## Лицензия
 
-- Schedule data
-- Lessons
-- Lesson notes
-- Tasks and deadlines
-- Rating data
-- Application state and preferences
-
-Background tasks are used to update data and handle scheduled notifications.
-
-## Installation
-
-The latest APK releases are available on the repository's [Releases](../../releases) page.
-
-1. Open the Releases page.
-2. Select the required version.
-3. Download the APK.
-4. Install it on an Android device.
-
-App also available on [RuStore](https://www.rustore.ru/catalog/app/com.mguuschedule) as Preorder
-
-> MGUU Schedule is distributed as an APK and is not an official application of Moscow Metropolitan Governance University.
-
-## Privacy
-
-MGUU Schedule does not require a separate application account.
-
-The application processes locally stored data on the device and communicates with the university services required to retrieve schedule and related information.
-
-Do not commit passwords, API keys, authentication tokens, or other sensitive information to the repository.
-
-## Disclaimer
-
-MGUU Schedule is an unofficial third-party application and is not affiliated with, endorsed by, or sponsored by Moscow Metropolitan Governance University.
-
-University names, trademarks, and related materials belong to their respective owners.
-
-## License
-
-The project does not currently have a public license.
+Публичная лицензия для проекта пока не выбрана.

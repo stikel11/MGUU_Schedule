@@ -35,7 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import org.jsoup.Jsoup
 import java.net.URLEncoder
 
 data class ApiTestResult(val title: String, val result: String?, val isError: Boolean, val timeMs: Long?)
@@ -84,11 +83,11 @@ fun DebugScreen(
                 // Test 1: Groups (schedule.mguu.ru)
                 val t1Res = withContext(Dispatchers.IO) {
                     val t1Start = System.currentTimeMillis()
-                    val groupsRes = Jsoup.connect("${com.mguuschedule.repository.ScheduleRepository.SCHEDULE_API_BASE}/levels/bak/groups/")
-                        .ignoreContentType(true)
-                        .header("Accept", "application/json")
-                        .execute()
-                        .body()
+                    val groupsRes = com.mguuschedule.util.NetworkClient.getString(
+                        url = "${com.mguuschedule.repository.ScheduleRepository.SCHEDULE_API_BASE}/levels/bak/groups/",
+                        headers = mapOf("Accept" to "application/json"),
+                        timeoutMs = 15_000
+                    )
                     val t1End = System.currentTimeMillis()
                     val parsedGroups = com.mguuschedule.util.ScheduleParser.parseGroupsForLevel(groupsRes)
                     val groupFound = parsedGroups.any { it.id == selectedGroupId }
@@ -102,11 +101,11 @@ fun DebugScreen(
                     val (startStr, endStr) = com.mguuschedule.util.ScheduleParser.buildAcademicYearDateRange()
                     val encodedGroup = URLEncoder.encode(selectedGroupId ?: "", "UTF-8")
                     val schedUrl = "${com.mguuschedule.repository.ScheduleRepository.SCHEDULE_API_BASE}/groups/$encodedGroup/lessons/?start_date=$startStr&end_date=$endStr"
-                    val schedRes = Jsoup.connect(schedUrl)
-                        .ignoreContentType(true)
-                        .header("Accept", "application/json")
-                        .execute()
-                        .body()
+                    val schedRes = com.mguuschedule.util.NetworkClient.getString(
+                        url = schedUrl,
+                        headers = mapOf("Accept" to "application/json"),
+                        timeoutMs = 15_000
+                    )
                     val t2End = System.currentTimeMillis()
                     val parsedLessons = com.mguuschedule.util.ScheduleParser.parse(schedRes)
                     ApiTestResult("GET schedule.mguu.ru/groups/{id}/lessons/", "OK • ${parsedLessons.size} пар • период=$startStr–$endStr", false, t2End - t2Start)
@@ -117,11 +116,11 @@ fun DebugScreen(
                 val (t3Res, zachetkaFound, studentDetailPair) = withContext(Dispatchers.IO) {
                     val t3Start = System.currentTimeMillis()
                     val encodedGroup = URLEncoder.encode(selectedGroupId ?: "", "UTF-8")
-                    val studRes = Jsoup.connect("${com.mguuschedule.repository.RatingRepository.RATING_API_BASE}/groups/$encodedGroup/")
-                        .ignoreContentType(true)
-                        .header("Accept", "application/json")
-                        .execute()
-                        .body()
+                    val studRes = com.mguuschedule.util.NetworkClient.getString(
+                        url = "${com.mguuschedule.repository.RatingRepository.RATING_API_BASE}/groups/$encodedGroup/",
+                        headers = mapOf("Accept" to "application/json"),
+                        timeoutMs = 15_000
+                    )
                     val t3End = System.currentTimeMillis()
                     val studObj = JSONObject(studRes)
                     val studArr = studObj.optJSONArray("students")
@@ -158,11 +157,11 @@ fun DebugScreen(
                     val t4Res = withContext(Dispatchers.IO) {
                         val t4Start = System.currentTimeMillis()
                         val encStudent = URLEncoder.encode(studentIdStr, "UTF-8")
-                        val detRes = Jsoup.connect("${com.mguuschedule.repository.RatingRepository.RATING_API_BASE}/students/$encStudent/?year=$yearCode&sem=$semCode")
-                            .ignoreContentType(true)
-                            .header("Accept", "application/json")
-                            .execute()
-                            .body()
+                        val detRes = com.mguuschedule.util.NetworkClient.getString(
+                            url = "${com.mguuschedule.repository.RatingRepository.RATING_API_BASE}/students/$encStudent/?year=$yearCode&sem=$semCode",
+                            headers = mapOf("Accept" to "application/json"),
+                            timeoutMs = 15_000
+                        )
                         val t4End = System.currentTimeMillis()
                         val detObj = JSONObject(detRes)
                         val discArr = detObj.optJSONArray("disciplines")

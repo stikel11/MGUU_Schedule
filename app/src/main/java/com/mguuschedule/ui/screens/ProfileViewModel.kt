@@ -161,7 +161,7 @@ class ProfileViewModel(
             loadGroups()
         }
         if (changesEnabled) {
-            startScheduleWorker()
+            startScheduleWorker(replaceExisting = false)
         }
     }
 
@@ -266,7 +266,10 @@ class ProfileViewModel(
             apply()
         }
         com.mguuschedule.util.NotificationHelper.cancelAllAlarms(getApplication())
-        startScheduleWorker()
+        viewModelScope.launch(Dispatchers.IO) {
+            com.mguuschedule.widget.NextLessonWidget.updateAllWidgets(getApplication())
+        }
+        startScheduleWorker(replaceExisting = true)
     }
 
     fun updateSelectedZachetka(zachetka: String) {
@@ -283,14 +286,14 @@ class ProfileViewModel(
     fun updateReminderTime(minutes: Int) {
         reminderTimeMinutes = minutes
         prefs.edit().putInt("reminder_time", minutes).apply()
-        if (changesEnabled) startScheduleWorker()
+        if (changesEnabled) startScheduleWorker(replaceExisting = true)
     }
 
     fun updateChangesEnabled(enabled: Boolean) {
         changesEnabled = enabled
         prefs.edit().putBoolean("changes_enabled", enabled).apply()
         if (enabled) {
-            startScheduleWorker()
+            startScheduleWorker(replaceExisting = true)
         } else {
             stopScheduleWorker()
         }
@@ -365,10 +368,16 @@ class ProfileViewModel(
         }
     }
 
-    private fun startScheduleWorker() {
+    private fun startScheduleWorker(replaceExisting: Boolean = false) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
+
+        val policy = if (replaceExisting) {
+            ExistingPeriodicWorkPolicy.UPDATE
+        } else {
+            ExistingPeriodicWorkPolicy.KEEP
+        }
 
         val request = PeriodicWorkRequestBuilder<com.mguuschedule.worker.ScheduleUpdateWorker>(3, TimeUnit.HOURS)
             .setConstraints(constraints)
@@ -377,7 +386,7 @@ class ProfileViewModel(
         WorkManager.getInstance(getApplication())
             .enqueueUniquePeriodicWork(
                 "ScheduleUpdate",
-                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                policy,
                 request
             )
 
@@ -389,7 +398,7 @@ class ProfileViewModel(
         WorkManager.getInstance(getApplication())
             .enqueueUniquePeriodicWork(
                 "RatingUpdate",
-                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                policy,
                 ratingRequest
             )
     }

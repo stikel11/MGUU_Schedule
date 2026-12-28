@@ -297,8 +297,12 @@ object NotificationHelper {
 
     private fun saveAlarmId(context: Context, requestCode: Int) {
         val prefs = context.getSharedPreferences("alarms_prefs", Context.MODE_PRIVATE)
-        val ids = prefs.getStringSet("scheduled_alarm_ids", mutableSetOf()) ?: mutableSetOf()
-        val updatedIds = ids.toMutableSet().apply { add(requestCode.toString()) }
+        val ids = prefs.getStringSet("scheduled_alarm_ids", emptySet()) ?: emptySet()
+        if (requestCode.toString() in ids) return
+        val updatedIds = HashSet<String>(ids.size + 1).apply {
+            addAll(ids)
+            add(requestCode.toString())
+        }
         prefs.edit().putStringSet("scheduled_alarm_ids", updatedIds).apply()
     }
 
@@ -320,21 +324,87 @@ object NotificationHelper {
         prefs.edit().remove("scheduled_alarm_ids").apply()
 
         // 2. LiveUpdateReceiver отменяется через LiveUpdateManager.cancelAllAlarms(context)
-        
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancelAll()
-        
+
         LiveUpdateManager.cancelLiveUpdate(context)
         LiveUpdateManager.cancelAllAlarms(context)
     }
 
+    /**
+     * Планирует напоминания только на ближайшие [daysAhead] дней (по умолчанию 3 дня: сегодня + 2),
+     * чтобы не превышать лимит AlarmManager (500 будильников на UID) и не писать в SharedPreferences на каждой итерации.
+     */
+    fun scheduleRemindersForWindow(
+        context: Context,
+        lessons: List<Lesson>,
+        minutesBefore: Int,
+        groupId: String,
+        daysAhead: Long = 2L
+    ) {
+        val today = java.time.LocalDate.now()
+        val endDate = today.plusDays(daysAhead)
+        val nowMs = System.currentTimeMillis()
+        val prefs = context.getSharedPreferences("alarms_prefs", Context.MODE_PRIVATE)
+        val existingIds = prefs.getStringSet("scheduled_alarm_ids", emptySet()) ?: emptySet()
+        val newIds = HashSet<String>(existingIds)
+        var changed = false
+
+        lessons.asSequence()
+            .filter { !it.date.isBefore(today) && !it.date.isAfter(endDate) }
+            .forEach { lesson ->
+                val scheduledId = scheduleClassReminderInternal(
+                    context = context,
+                    lesson = lesson,
+                    minutesBefore = minutesBefore,
+                    groupId = groupId,
+                    nowMs = nowMs
+                )
+                if (scheduledId != null && newIds.add(scheduledId.toString())) {
+                    changed = true
+                }
+            }
+
+        if (changed) {
+            prefs.edit().putStringSet("scheduled_alarm_ids", newIds).apply()
+        }
+    }
+
     fun scheduleClassReminder(context: Context, lesson: Lesson, minutesBefore: Int, groupId: String) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val scheduledId = scheduleClassReminderInternal(
+            context = context,
+            lesson = lesson,
+            minutesBefore = minutesBefore,
+            groupId = groupId,
+            nowMs = System.currentTimeMillis()
+        )
+        if (scheduledId != null) {
+            saveAlarmId(context, scheduledId)
+        }
+    }
+
+    private fun scheduleClassReminderInternal(
+        context: Context,
+        lesson: Lesson,
+        minutesBefore: Int,
+        groupId: String,
+        nowMs: Long
+    ): Int? {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
+        val lessonDateTime = LocalDateTime.of(lesson.date, lesson.startTime)
+        val triggerTime = lessonDateTime.minusMinutes(minutesBefore.toLong())
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+        if (triggerTime <= nowMs) return null
+
         val roomFormatted = formatClassroom(lesson.room)
-        val stableId = "${lesson.date}_${lesson.number}_${lesson.startTime}".hashCode()
+        val stableId = lesson.lessonKey.hashCode()
 
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra("title", lesson.title)
+            putExtra("rawSubject", lesson.rawSubject)
             putExtra("time", lesson.startTime.toString())
             putExtra("room", roomFormatted)
             putExtra("id", stableId)
@@ -350,33 +420,26 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        saveAlarmId(context, stableId)
-
-        val lessonDateTime = LocalDateTime.of(lesson.date, lesson.startTime)
-        val triggerTime = lessonDateTime.minusMinutes(minutesBefore.toLong())
-            .atZone(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-
-        if (triggerTime > System.currentTimeMillis()) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (alarmManager.canScheduleExactAlarms()) {
-                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                    } else {
-                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                    }
-                } else {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (alarmManager.canScheduleExactAlarms()) {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
                 }
-                AppLogger.d("REMINDER", "Запланировано напоминание для '${lesson.title}' на $lessonDateTime (за $minutesBefore мин)")
-            } catch (e: Exception) {
-                AppLogger.e("REMINDER", "Ошибка установки будильника для '${lesson.title}': ${e.message}", e)
-                try {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                } catch (e2: Exception) {
-                    AppLogger.e("REMINDER", "Резервный AlarmManager завершился ошибкой: ${e2.message}", e2)
-                }
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+            }
+            AppLogger.d("REMINDER", "Запланировано напоминание для '${lesson.title}' на $lessonDateTime (за $minutesBefore мин)")
+            stableId
+        } catch (e: Exception) {
+            AppLogger.e("REMINDER", "Ошибка установки будильника для '${lesson.title}': ${e.message}", e)
+            try {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                stableId
+            } catch (e2: Exception) {
+                AppLogger.e("REMINDER", "Резервный AlarmManager завершился ошибкой: ${e2.message}", e2)
+                null
             }
         }
     }

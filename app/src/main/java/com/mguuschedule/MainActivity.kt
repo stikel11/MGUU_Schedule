@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         
         CrashHandler.init(applicationContext)
+        com.mguuschedule.util.NetworkClient.init(applicationContext)
         processFCMIntent(intent)
 
         splashScreen.setOnExitAnimationListener { splashScreenProvider ->
@@ -115,14 +116,14 @@ class MainActivity : ComponentActivity() {
 
         NotificationHelper.createNotificationChannels(this)
         ShortcutHelper.setupShortcuts(this)
-        
+
         val startAction = intent.action
-        
+
         setContent {
             val app = LocalContext.current.applicationContext as Application
             val database = remember(app) { AppDatabase.getDatabase(app) }
             val repository = remember(app, database) { ScheduleRepository(app, database) }
-            
+
             val profileViewModel: ProfileViewModel = viewModel(
                 factory = ProfileViewModelFactory(repository, app)
             )
@@ -131,11 +132,11 @@ class MainActivity : ComponentActivity() {
             )
             val selectedGroup = profileViewModel.selectedGroup
 
-            // FCM & Remote Config Initialization
+            // FCM, Remote Config & Update Check запускаются параллельно, чтобы Firebase не тормозил проверку обновлений
             LaunchedEffect(Unit) {
-                com.mguuschedule.fcm.FCMManager.initialize()
-                com.mguuschedule.config.RemoteConfigManager.initialize(app)
-                profileViewModel.checkForUpdates() // Start background update check
+                launch { com.mguuschedule.fcm.FCMManager.initialize() }
+                launch { com.mguuschedule.config.RemoteConfigManager.initialize(app) }
+                launch { profileViewModel.checkForUpdates() }
             }
 
             val emergencyAnnouncement by com.mguuschedule.config.RemoteConfigManager.announcement.collectAsState()
@@ -495,6 +496,11 @@ fun MainAppScaffold(
                 }
             }
             composable(Screen.Rating.route) {
+                LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
+                    selectedGroup?.let { group ->
+                        ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
+                    }
+                }
                 MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
                     RatingScreen(viewModel = ratingViewModel)
                 }
@@ -525,6 +531,11 @@ fun MainAppScaffold(
                 }
             }
             composable("curriculum") {
+                LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
+                    selectedGroup?.let { group ->
+                        ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
+                    }
+                }
                 val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
                 val ratingSubjects = (ratingViewModel.uiState as? RatingUiState.Success)?.subjects.orEmpty()
                 val controlPointsMap by ratingViewModel.subjectControlPoints.collectAsState()

@@ -59,9 +59,9 @@
             android:name=".receiver.LiveUpdateReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.mguuschedule.action.START_UPCOMING" />
-                <action android:name="com.mguuschedule.action.START_ACTIVE" />
-                <action android:name="com.mguuschedule.action.END_LESSON" />
+                <action android:name="com.mguuschedule.action.START_FIRST_LESSON_BEFORE" />
+                <action android:name="com.mguuschedule.action.START_LESSON_END_BEFORE" />
+                <action android:name="com.mguuschedule.action.DISMISS_LIVE_UPDATE" />
             </intent-filter>
         </receiver>
 
@@ -85,19 +85,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_lesson_widget_info" />
         </receiver>
-
-        <service
-            android:name=".tile.ScheduleTileService"
-            android:exported="true"
-            android:label="Расписание"
-            android:permission="com.google.android.wearable.permission.BIND_TILE">
-            <intent-filter>
-                <action android:name="androidx.wear.tiles.action.BIND_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@mipmap/ic_launcher" />
-        </service>
 
         <service
             android:name=".fcm.MyFirebaseMessagingService"
