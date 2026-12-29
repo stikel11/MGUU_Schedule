@@ -5,7 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -62,8 +63,12 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer = SurfaceContainerDark,
     surfaceContainerHigh = SurfaceContainerHighDark,
     surfaceContainerHighest = SurfaceContainerHighestDark,
+    inverseSurface = InverseSurfaceDark,
+    inverseOnSurface = InverseOnSurfaceDark,
+    inversePrimary = InversePrimaryDark,
     outline = OutlineDark,
-    outlineVariant = OutlineVariantDark
+    outlineVariant = OutlineVariantDark,
+    scrim = ScrimColor
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -96,8 +101,12 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer = SurfaceContainerLight,
     surfaceContainerHigh = SurfaceContainerHighLight,
     surfaceContainerHighest = SurfaceContainerHighestLight,
+    inverseSurface = InverseSurfaceLight,
+    inverseOnSurface = InverseOnSurfaceLight,
+    inversePrimary = InversePrimaryLight,
     outline = OutlineLight,
-    outlineVariant = OutlineVariantLight
+    outlineVariant = OutlineVariantLight,
+    scrim = ScrimColor
 )
 
 @Composable
@@ -141,8 +150,6 @@ fun MGUUScheduleTheme(
 
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    // Используем чистую системную палитру Material You без ручных lerp/.copy искажений,
-    // с пересчётом при изменении системной конфигурации (смена обоев/палитры).
     val colorScheme = remember(darkTheme, dynamicColor, context, configuration) {
         when {
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -154,10 +161,11 @@ fun MGUUScheduleTheme(
     }
 
     CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            typography = AppTypography,
+            motionScheme = MotionScheme.expressive(),
             shapes = AppShapes,
+            typography = AppTypography,
             content = content
         )
     }

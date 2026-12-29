@@ -51,10 +51,12 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.mguuschedule.ui.components.PredictiveBackContainer
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +72,6 @@ import com.mguuschedule.repository.AppDatabase
 import com.mguuschedule.repository.LessonTaskEntity
 import com.mguuschedule.util.SearchEngine
 import com.mguuschedule.repository.ScheduleRepository
-import com.mguuschedule.ui.components.TopScrimProtection
-import com.mguuschedule.ui.components.StatusBarBlurOverlay
 import com.mguuschedule.util.formatClassroom
 import com.mguuschedule.util.rememberHapticFeedback
 import kotlinx.coroutines.launch
@@ -759,6 +759,11 @@ fun LessonDetailScreen(
 
     var showNoteDialog by remember { mutableStateOf(false) }
     var showTaskDialog by remember { mutableStateOf(false) }
+    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = fabMenuExpanded) {
+        fabMenuExpanded = false
+    }
 
     val typeFormatted = remember(lesson.type) {
         lesson.type.lowercase().replaceFirstChar { it.uppercase() }
@@ -767,9 +772,37 @@ fun LessonDetailScreen(
         com.mguuschedule.util.formatRoomBadge(lesson.room, compact = false)
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Информация о паре",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            haptic.click()
+                            onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            },
             containerColor = MaterialTheme.colorScheme.background
         ) { padding ->
             Column(
@@ -777,27 +810,13 @@ fun LessonDetailScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-            ) {
-                Spacer(modifier = Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp))
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = {
-                        haptic.click()
-                        onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Информация о паре",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                    .padding(
+                        top = padding.calculateTopPadding() + 8.dp,
+                        bottom = padding.calculateBottomPadding(),
+                        start = 20.dp,
+                        end = 20.dp
                     )
-                }
+            ) {
 
                 // Lesson Main Card
                 Card(
@@ -1365,11 +1384,74 @@ fun LessonDetailScreen(
                 }
             }
             
-            Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 
-    StatusBarBlurOverlay()
+    FloatingActionButtonMenu(
+        expanded = fabMenuExpanded,
+        button = {
+            ToggleFloatingActionButton(
+                checked = fabMenuExpanded,
+                onCheckedChange = { expanded ->
+                    haptic.click()
+                    fabMenuExpanded = expanded
+                }
+            ) {
+                Icon(
+                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                    contentDescription = if (fabMenuExpanded) "Закрыть меню" else "Добавить к паре"
+                )
+            }
+        },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 16.dp)
+    ) {
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptic.lightTick()
+                fabMenuExpanded = false
+                showNoteDialog = true
+            },
+            text = { Text("Заметка") },
+            icon = { Icon(Icons.AutoMirrored.Rounded.Notes, contentDescription = null) }
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptic.lightTick()
+                fabMenuExpanded = false
+                showTaskDialog = true
+            },
+            text = { Text("Задача") },
+            icon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null) }
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptic.lightTick()
+                fabMenuExpanded = false
+                showUrlDialog = true
+            },
+            text = { Text("Ссылка") },
+            icon = { Icon(Icons.Rounded.Link, contentDescription = null) }
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptic.lightTick()
+                fabMenuExpanded = false
+                filePickerLauncher.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "*/*"
+                    )
+                )
+            },
+            text = { Text("Файл") },
+            icon = { Icon(Icons.Rounded.AttachFile, contentDescription = null) }
+        )
+    }
 
     val bentoTextFieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

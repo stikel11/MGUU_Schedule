@@ -62,12 +62,18 @@ fun TeacherProfileScreen(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         topBar = {
-            LargeTopAppBar(
+            MediumFlexibleTopAppBar(
                 title = {
                     Text(
                         text = teacherName,
-                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                subtitle = {
+                    Text(
+                        text = "Преподаватель МГУУ",
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
@@ -82,7 +88,7 @@ fun TeacherProfileScreen(
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         }

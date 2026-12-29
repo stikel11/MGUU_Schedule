@@ -30,8 +30,8 @@ android {
         applicationId = "com.mguuschedule"
         minSdk = 26
         targetSdk = 37
-        versionCode = 80
-        versionName = "0.80 beta"
+        versionCode = 81
+        versionName = "0.81 beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

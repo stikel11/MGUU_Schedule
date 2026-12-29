@@ -20,6 +20,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -30,7 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mguuschedule.repository.AppDatabase
 import com.mguuschedule.repository.NotificationDao
 import com.mguuschedule.repository.NotificationEntity
-import com.mguuschedule.ui.components.StatusBarBlurOverlay
+import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
 import com.mguuschedule.util.rememberHapticFeedback
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -129,44 +130,31 @@ fun NotificationHistoryScreen(
         }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background
-        ) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(innerPadding),
-                contentPadding = PaddingValues(
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
-                    start = 16.dp,
-                    end = 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "history_top_bar", contentType = "top_bar") {
-                    Spacer(modifier = Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp))
-                    
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "История уведомлений",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
                         IconButton(onClick = {
                             haptic.lightTick()
                             onBack()
                         }) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "История",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
+                    },
+                    actions = {
                         if (notifications.isNotEmpty()) {
                             IconButton(onClick = {
                                 haptic.click()
@@ -175,53 +163,36 @@ fun NotificationHistoryScreen(
                                 Icon(Icons.Rounded.DeleteSweep, contentDescription = "Очистить историю")
                             }
                         }
-                    }
-                }
-
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                    start = 16.dp,
+                    end = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (notifications.isNotEmpty()) {
                     item(key = "filter_row", contentType = "filter_row") {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer
-                        ) {
-                            Row(modifier = Modifier.padding(4.dp)) {
-                                NOTIFICATION_FILTERS.forEachIndexed { index, title ->
-                                    val isSelected = selectedFilterIndex == index
-                                    val bgColor by androidx.compose.animation.animateColorAsState(
-                                        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                        animationSpec = com.mguuschedule.ui.theme.AppMotionScheme.fastEffectsSpec(),
-                                        label = "filter_bg"
-                                    )
-                                    val textColor by androidx.compose.animation.animateColorAsState(
-                                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        animationSpec = com.mguuschedule.ui.theme.AppMotionScheme.fastEffectsSpec(),
-                                        label = "filter_text"
-                                    )
-                                    
-                                    Surface(
-                                        onClick = {
-                                            haptic.click()
-                                            selectedFilterIndex = index
-                                        },
-                                        shape = CircleShape,
-                                        color = bgColor,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                            Text(
-                                                text = title,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = textColor
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        ExpressiveConnectedSingleChoiceGroup(
+                            options = NOTIFICATION_FILTERS,
+                            selectedIndex = selectedFilterIndex,
+                            onOptionSelected = { selectedFilterIndex = it },
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
                     }
                 }
 
@@ -301,8 +272,6 @@ fun NotificationHistoryScreen(
                 }
             }
         }
-
-        StatusBarBlurOverlay()
 
         if (showClearDialog) {
             AlertDialog(

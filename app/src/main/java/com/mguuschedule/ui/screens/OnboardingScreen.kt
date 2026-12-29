@@ -37,9 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -223,32 +220,15 @@ fun OnboardingContent(
             var selectedLevelTab by remember { mutableStateOf(EducationLevel.BACHELOR) }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    SegmentedButton(
-                        selected = selectedLevelTab == EducationLevel.BACHELOR,
-                        onClick = {
-                            haptic.selection()
-                            selectedLevelTab = EducationLevel.BACHELOR
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) {
-                        Text("Бакалавриат", fontWeight = FontWeight.Bold)
-                    }
-                    SegmentedButton(
-                        selected = selectedLevelTab == EducationLevel.MASTER,
-                        onClick = {
-                            haptic.selection()
-                            selectedLevelTab = EducationLevel.MASTER
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) {
-                        Text("Магистратура", fontWeight = FontWeight.Bold)
-                    }
-                }
+                val levels = listOf(EducationLevel.BACHELOR, EducationLevel.MASTER)
+                com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
+                    options = listOf("Бакалавриат", "Магистратура"),
+                    selectedIndex = if (selectedLevelTab == EducationLevel.BACHELOR) 0 else 1,
+                    onOptionSelected = { index ->
+                        selectedLevelTab = levels[index]
+                    },
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
 
                 val filteredGroups = remember(groupsUiState.groups, selectedLevelTab, searchQuery) {
                     groupsUiState.groups

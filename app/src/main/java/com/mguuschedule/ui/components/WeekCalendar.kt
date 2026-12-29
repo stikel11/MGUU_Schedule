@@ -129,80 +129,19 @@ fun WeekCalendar(
                 }
             }
 
-            // Right Action Controls
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Right Action Control: Share Day Schedule Poster Button
+            FilledTonalIconButton(
+                onClick = {
+                    haptic.click()
+                    onShareDayClick()
+                },
+                modifier = Modifier.size(40.dp)
             ) {
-                // Notification Bell with Unread Badge
-                Surface(
-                    onClick = {
-                        haptic.lightTick()
-                        onNotificationHistoryClick()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (unreadNotificationCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                            contentDescription = "История уведомлений",
-                            tint = if (unreadNotificationCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        if (unreadNotificationCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 8.dp, end = 8.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                    }
-                }
-
-                // Share Day Schedule Poster Button
-                Surface(
-                    onClick = {
-                        haptic.click()
-                        onShareDayClick()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Поделиться расписанием дня",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // Settings Button (правее кнопки Поделиться)
-                Surface(
-                    onClick = {
-                        haptic.lightTick()
-                        onSettingsClick()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Настройки",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = "Поделиться расписанием дня",
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 

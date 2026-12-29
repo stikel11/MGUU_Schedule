@@ -127,28 +127,15 @@ fun TodoScreen(
                 }
             }
 
-            // Filter Chips
-            Row(
-                modifier = Modifier.padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = !filterCompleted,
-                    onClick = {
-                        haptic.selection()
-                        filterCompleted = false
-                    },
-                    label = { Text("Активные ($activeCount)") }
-                )
-                FilterChip(
-                    selected = filterCompleted,
-                    onClick = {
-                        haptic.selection()
-                        filterCompleted = true
-                    },
-                    label = { Text("Завершенные ($completedCount)") }
-                )
-            }
+            // Connected toggle button group
+            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
+                options = listOf("Активные ($activeCount)", "Завершенные ($completedCount)"),
+                selectedIndex = if (filterCompleted) 1 else 0,
+                onOptionSelected = { index ->
+                    filterCompleted = index == 1
+                },
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
 
             if (filteredTasks.isEmpty()) {
                 Box(

@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,23 +29,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mguuschedule.model.ControlPoint
 import com.mguuschedule.model.StudentRating
 import com.mguuschedule.model.SubjectScore
-import com.mguuschedule.ui.components.CollapsibleScreenTitle
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
-import com.mguuschedule.ui.components.PhotosStyleRefreshContainer
-import com.mguuschedule.ui.components.StatusBarBlurOverlay
-import com.mguuschedule.ui.components.StatusBarScrim
-import com.mguuschedule.ui.components.TopScrimProtection
+import com.mguuschedule.ui.components.LocalBottomNavContentPadding
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RatingScreen(
     viewModel: RatingViewModel = viewModel(
@@ -54,8 +54,28 @@ fun RatingScreen(
     val controlPointsMap by viewModel.subjectControlPoints.collectAsState()
     val loadingPointsSet by viewModel.loadingControlPoints.collectAsState()
     val haptic = rememberHapticFeedback()
+    val bottomNavPadding = LocalBottomNavContentPadding.current
 
     val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val pullToRefreshState = rememberPullToRefreshState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    var wasRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) {
+            wasRefreshing = true
+        } else if (wasRefreshing) {
+            wasRefreshing = false
+            val msg = viewModel.refreshStatusText
+            if (msg.isNotBlank()) {
+                snackbarHostState.showSnackbar(
+                    message = msg,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+    }
 
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsState()
     LaunchedEffect(scrollToTopTrigger) {
@@ -66,61 +86,105 @@ fun RatingScreen(
 
     var expandedSubjectUrl by remember { mutableStateOf<String?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent
-        ) { innerPadding ->
-            PhotosStyleRefreshContainer(
-                isRefreshing = isRefreshing,
-                onRefresh = {
-                    haptic.gestureThreshold()
-                    viewModel.loadRating(forceRefresh = true)
-                },
-                statusText = viewModel.refreshStatusText,
-                isError = viewModel.refreshIsError,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(innerPadding)
-            ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        bottom = innerPadding.calculateBottomPadding() + 100.dp,
-                        start = 16.dp,
-                        end = 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item(key = "rating_title", contentType = "title") {
-                        CollapsibleScreenTitle(title = "Рейтинг БРС")
-                    }
+    val ratingSubtitle = remember(uiState, viewModel.selectedYearId, viewModel.selectedSemId) {
+        val success = uiState as? RatingUiState.Success
+        val yearTitle = success?.availableYears?.find { it.id == viewModel.selectedYearId }?.title
+            ?: success?.availableYears?.find { it.isSelected }?.title
+        val semTitle = success?.availableSemesters?.find { it.id == viewModel.selectedSemId }?.title
+            ?: success?.availableSemesters?.find { it.isSelected }?.title
+        listOfNotNull(semTitle, yearTitle).joinToString(" • ").ifBlank {
+            "Балльно-рейтинговая система"
+        }
+    }
 
-                    when (uiState) {
-                        is RatingUiState.Loading -> {
-                            item(key = "rating_loading", contentType = "loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 60.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        ExpressiveLoadingIndicator(
-                                            modifier = Modifier.size(36.dp),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.height(16.dp))
-                                        Text(
-                                            text = "Загрузка рейтинга с портала МГУУ...",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            MediumFlexibleTopAppBar(
+                title = {
+                    Text(
+                        text = "Рейтинг БРС",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                subtitle = {
+                    Text(
+                        text = ratingSubtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                scrollBehavior = scrollBehavior
+            )
+        },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomNavPadding)
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                haptic.gestureThreshold()
+                viewModel.loadRating(forceRefresh = true)
+            },
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullToRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = 4.dp,
+                    bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 20.dp,
+                    start = 16.dp,
+                    end = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                when (uiState) {
+                    is RatingUiState.Loading -> {
+                        item(key = "rating_loading", contentType = "loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 60.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    ExpressiveLoadingIndicator(
+                                        modifier = Modifier.size(48.dp),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        text = "Загрузка рейтинга с портала МГУУ...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
+                    }
 
                         is RatingUiState.Error -> {
                             item(key = "rating_error", contentType = "error") {
@@ -357,14 +421,10 @@ fun RatingScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
         }
-
-        // Переиспользуемая полоса градиента в зоне статус-бара
-        StatusBarBlurOverlay()
     }
 }
 

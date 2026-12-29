@@ -69,7 +69,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mguuschedule.repository.AppDatabase
 import com.mguuschedule.repository.ScheduleRepository
-import com.mguuschedule.ui.components.AnimatedFloatingNavBar
+import com.mguuschedule.ui.components.ExpressiveBottomNavigationBar
+import com.mguuschedule.ui.components.ExpressiveSideNavigationRail
+import com.mguuschedule.ui.components.LocalBottomNavContentPadding
 import com.mguuschedule.ui.components.SearchOverlay
 import com.mguuschedule.ui.navigation.Screen
 import com.mguuschedule.ui.screens.*
@@ -85,7 +87,7 @@ import java.time.LocalDate
 
 private data class MainScreenState(val group: Group?, val isFeatureTourCompleted: Boolean)
 
-private val BottomNavItems = listOf(Screen.Schedule, Screen.Rating, Screen.Sections)
+private val BottomNavItems = listOf(Screen.Schedule, Screen.Rating, Screen.Sections, Screen.Search)
 private val BottomTabRoutes = listOf(Screen.Schedule.route, Screen.Rating.route, Screen.Sections.route)
 
 class MainActivity : ComponentActivity() {
@@ -442,335 +444,311 @@ fun MainAppScaffold(
     val currentDestination = navBackStackEntry?.destination
     val isMainScreen = currentDestination?.route in BottomTabRoutes
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = Screen.Schedule.route,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            enterTransition = {
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                else AppMotionScheme.detailEnterTransition()
-            },
-            exitTransition = {
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                else AppMotionScheme.detailBackgroundExitTransition()
-            },
-            popEnterTransition = {
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                else AppMotionScheme.detailBackgroundPopEnterTransition()
-            },
-            popExitTransition = {
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                else AppMotionScheme.detailPopExitTransition()
-            },
-            predictivePopEnterTransition = { swipeEdge ->
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                else AppMotionScheme.detailPredictivePopEnterTransition(swipeEdge)
-            },
-            predictivePopExitTransition = { swipeEdge ->
-                val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                else AppMotionScheme.detailPredictivePopExitTransition(swipeEdge)
-            },
-            sizeTransform = { null }
-        ) {
-            composable(Screen.Schedule.route) {
-                MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
-                    ScheduleScreen(
-                        viewModel = scheduleViewModel,
-                        unreadNotificationCount = unreadCount,
-                        onNotificationHistoryClick = { navController.navigate("notification_history") },
-                        onSettingsClick = { navController.navigate(Screen.Settings.route) },
-                        onLessonClick = { lesson ->
-                            haptic.click()
-                            navController.navigate("lesson/${lesson.id}")
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isExpanded = maxWidth >= 840.dp
+        val isMedium = maxWidth >= 600.dp && !isExpanded
+        val navPadding = if (isExpanded) 0.dp else 80.dp
+
+        val handleNavItemClick: (Screen) -> Unit = { screen ->
+            if (screen == Screen.Search) {
+                navController.navigate(Screen.Search.route) {
+                    launchSingleTop = true
+                }
+            } else {
+                val isSelected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
+                if (isSelected) {
+                    when (screen) {
+                        Screen.Schedule -> {
+                            scheduleViewModel.resetToToday()
+                            scheduleViewModel.scrollToTop()
                         }
-                    )
-                }
-            }
-            composable(Screen.Rating.route) {
-                LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
-                    selectedGroup?.let { group ->
-                        ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
-                    }
-                }
-                MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
-                    RatingScreen(viewModel = ratingViewModel)
-                }
-            }
-            composable(Screen.Sections.route) {
-                val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
-                val addonSummaries by scheduleViewModel.lessonAddonSummaries.collectAsState()
-                MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
-                    com.mguuschedule.ui.screens.SectionsScreen(
-                        allLessons = allLessons,
-                        addonSummaries = addonSummaries,
-                        onOpenCurriculum = { navController.navigate("curriculum") },
-                        onOpenMaterials = { navController.navigate("materials_hub") },
-                        onOpenAttendance = { navController.navigate("attendance") },
-                        onOpenFreeRooms = { navController.navigate("free_rooms") },
-                        onOpenMoodle = { navController.navigate("moodle") },
-                        onOpenSettings = { navController.navigate(Screen.Settings.route) }
-                    )
-                }
-            }
-            composable("moodle") {
-                val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
-                DetailDestinationContainer {
-                    MoodleScreen(
-                        allLessons = allLessons,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable("curriculum") {
-                LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
-                    selectedGroup?.let { group ->
-                        ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
-                    }
-                }
-                val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
-                val ratingSubjects = (ratingViewModel.uiState as? RatingUiState.Success)?.subjects.orEmpty()
-                val controlPointsMap by ratingViewModel.subjectControlPoints.collectAsState()
-                DetailDestinationContainer {
-                    com.mguuschedule.ui.screens.CurriculumScreen(
-                        allLessons = allLessons,
-                        subjectsFromRating = ratingSubjects,
-                        controlPointsMap = controlPointsMap,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable("materials_hub") {
-                val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
-                val addonSummaries by scheduleViewModel.lessonAddonSummaries.collectAsState()
-                DetailDestinationContainer {
-                    com.mguuschedule.ui.screens.MaterialsHubScreen(
-                        allLessons = allLessons,
-                        addonSummaries = addonSummaries,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable("attendance") {
-                val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
-                DetailDestinationContainer {
-                    com.mguuschedule.ui.screens.AttendanceScreen(
-                        groupName = profileViewModel.selectedGroup?.name ?: "",
-                        allLessons = allLessons,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable("free_rooms") {
-                DetailDestinationContainer {
-                    com.mguuschedule.ui.screens.FreeRoomsScreen(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable("notification_history") {
-                DetailDestinationContainer {
-                    NotificationHistoryScreen(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable(Screen.Settings.route) {
-                DetailDestinationContainer {
-                    ProfileScreen(
-                        viewModel = profileViewModel,
-                        scheduleViewModel = scheduleViewModel,
-                        onNavigateToDebug = { navController.navigate(Screen.Debug.route) },
-                        onOpenFeatureTour = { navController.navigate("feature_tour") }
-                    )
-                }
-            }
-            composable("feature_tour") {
-                DetailDestinationContainer {
-                    FeatureTourScreen(
-                        onFinish = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable(Screen.Debug.route) {
-                DetailDestinationContainer {
-                    DebugScreen(
-                        viewModel = profileViewModel,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable(
-                route = Screen.LessonDetail.route,
-                arguments = listOf(navArgument("lessonId") { type = NavType.StringType })
-            ) { backStackEntry ->
-                DetailDestinationContainer {
-                    val lessonId = backStackEntry.arguments?.getString("lessonId")
-                    val lesson = remember(lessonId) {
-                        lessonId?.let { scheduleViewModel.getLessonById(it) }
-                    }
-                    LessonDetailScreen(
-                        lesson = lesson,
-                        onBack = { navController.popBackStack() },
-                        onTeacherClick = { teacherName ->
-                            val encodedName = URLEncoder.encode(teacherName, "UTF-8")
-                            navController.navigate("teacher/$encodedName")
+                        Screen.Rating -> {
+                            ratingViewModel.scrollToTop()
                         }
-                    )
-                }
-            }
-
-            composable(
-                route = Screen.TeacherProfile.route,
-                arguments = listOf(navArgument("teacherName") { type = NavType.StringType })
-            ) { backStackEntry ->
-                DetailDestinationContainer {
-                    val teacherName = backStackEntry.arguments?.getString("teacherName")?.let {
-                        URLDecoder.decode(it, "UTF-8")
-                    } ?: "Неизвестный преподаватель"
-
-                    TeacherProfileScreen(
-                        teacherName = teacherName,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable(Screen.Todo.route) {
-                DetailDestinationContainer {
-                    TodoScreen(
-                        scheduleViewModel = scheduleViewModel,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable(Screen.Search.route) {
-                DetailDestinationContainer {
-                    SearchOverlay(
-                        onDismiss = { navController.popBackStack() },
-                        allLessons = scheduleViewModel.lessons,
-                        onLessonClick = { lesson ->
-                            navController.navigate("lesson/${lesson.id}")
-                        },
-                        onTeacherClick = { teacherName ->
-                            val encodedName = URLEncoder.encode(teacherName, "UTF-8")
-                            navController.navigate("teacher/$encodedName")
+                        Screen.Sections -> {
+                            // Handle sections specific reset if needed
                         }
-                    )
+                        else -> {}
+                    }
+                } else {
+                    navController.navigate(screen.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             }
         }
 
-        val bgColor = MaterialTheme.colorScheme.background
-        val bottomScrimBrush = remember(bgColor) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    bgColor.copy(alpha = 0.4f),
-                    bgColor.copy(alpha = 0.85f)
-                )
-            )
-        }
-
-        AnimatedVisibility(
-            visible = isMainScreen,
-            enter = slideInVertically(
-                animationSpec = AppMotionScheme.defaultSpatialSpec(),
-                initialOffsetY = { it / 2 }
-            ) + fadeIn(animationSpec = AppMotionScheme.defaultEffectsSpec()),
-            exit = slideOutVertically(
-                animationSpec = AppMotionScheme.fastSpatialSpec(),
-                targetOffsetY = { it / 2 }
-            ) + fadeOut(animationSpec = AppMotionScheme.fastEffectsSpec()),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-        ) {
-            Box(
+        val navHostContent: @Composable () -> Unit = {
+            NavHost(
+                navController = navController,
+                startDestination = Screen.Schedule.route,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(bottomScrimBrush)
-                    .navigationBarsPadding()
-                    .padding(top = 32.dp, bottom = 16.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                enterTransition = {
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                    else AppMotionScheme.detailEnterTransition()
+                },
+                exitTransition = {
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                    else AppMotionScheme.detailBackgroundExitTransition()
+                },
+                popEnterTransition = {
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                    else AppMotionScheme.detailBackgroundPopEnterTransition()
+                },
+                popExitTransition = {
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                    else AppMotionScheme.detailPopExitTransition()
+                },
+                predictivePopEnterTransition = { swipeEdge ->
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                    else AppMotionScheme.detailPredictivePopEnterTransition(swipeEdge)
+                },
+                predictivePopExitTransition = { swipeEdge ->
+                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                    else AppMotionScheme.detailPredictivePopExitTransition(swipeEdge)
+                },
+                sizeTransform = { null }
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    AnimatedFloatingNavBar(
-                        items = BottomNavItems,
-                        currentRoute = currentDestination?.route,
-                        onItemClick = { screen ->
-                            val isSelected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
-                            if (isSelected) {
-                                when (screen) {
-                                    Screen.Schedule -> {
-                                        scheduleViewModel.resetToToday()
-                                        scheduleViewModel.scrollToTop()
-                                    }
-                                    Screen.Rating -> {
-                                        ratingViewModel.scrollToTop()
-                                    }
-                                    Screen.Sections -> {
-                                        // Handle sections specific reset if needed
-                                    }
-                                    else -> {}
-                                }
-                            } else {
-                                navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                composable(Screen.Schedule.route) {
+                    MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
+                        ScheduleScreen(
+                            viewModel = scheduleViewModel,
+                            groupName = selectedGroup?.name,
+                            unreadNotificationCount = unreadCount,
+                            onNotificationHistoryClick = { navController.navigate("notification_history") },
+                            onSettingsClick = { navController.navigate(Screen.Settings.route) },
+                            onLessonClick = { lesson ->
+                                haptic.click()
+                                navController.navigate("lesson/${lesson.id}")
                             }
+                        )
+                    }
+                }
+                composable(Screen.Rating.route) {
+                    LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
+                        selectedGroup?.let { group ->
+                            ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
                         }
-                    )
+                    }
+                    MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
+                        RatingScreen(viewModel = ratingViewModel)
+                    }
+                }
+                composable(Screen.Sections.route) {
+                    val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
+                    val addonSummaries by scheduleViewModel.lessonAddonSummaries.collectAsState()
+                    MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
+                        com.mguuschedule.ui.screens.SectionsScreen(
+                            allLessons = allLessons,
+                            addonSummaries = addonSummaries,
+                            onOpenCurriculum = { navController.navigate("curriculum") },
+                            onOpenMaterials = { navController.navigate("materials_hub") },
+                            onOpenAttendance = { navController.navigate("attendance") },
+                            onOpenFreeRooms = { navController.navigate("free_rooms") },
+                            onOpenMoodle = { navController.navigate("moodle") },
+                            onOpenSettings = { navController.navigate(Screen.Settings.route) }
+                        )
+                    }
+                }
+                composable("moodle") {
+                    val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
+                    DetailDestinationContainer {
+                        MoodleScreen(
+                            allLessons = allLessons,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable("curriculum") {
+                    LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
+                        selectedGroup?.let { group ->
+                            ratingViewModel.ensureLoaded(group.id, profileViewModel.selectedZachetka)
+                        }
+                    }
+                    val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
+                    val ratingSubjects = (ratingViewModel.uiState as? RatingUiState.Success)?.subjects.orEmpty()
+                    val controlPointsMap by ratingViewModel.subjectControlPoints.collectAsState()
+                    DetailDestinationContainer {
+                        com.mguuschedule.ui.screens.CurriculumScreen(
+                            allLessons = allLessons,
+                            subjectsFromRating = ratingSubjects,
+                            controlPointsMap = controlPointsMap,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable("materials_hub") {
+                    val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
+                    val addonSummaries by scheduleViewModel.lessonAddonSummaries.collectAsState()
+                    DetailDestinationContainer {
+                        com.mguuschedule.ui.screens.MaterialsHubScreen(
+                            allLessons = allLessons,
+                            addonSummaries = addonSummaries,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable("attendance") {
+                    val allLessons by scheduleViewModel.allLessonsFlow.collectAsState()
+                    DetailDestinationContainer {
+                        com.mguuschedule.ui.screens.AttendanceScreen(
+                            groupName = profileViewModel.selectedGroup?.name ?: "",
+                            allLessons = allLessons,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable("free_rooms") {
+                    DetailDestinationContainer {
+                        com.mguuschedule.ui.screens.FreeRoomsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable("notification_history") {
+                    DetailDestinationContainer {
+                        NotificationHistoryScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable(Screen.Settings.route) {
+                    DetailDestinationContainer {
+                        ProfileScreen(
+                            viewModel = profileViewModel,
+                            scheduleViewModel = scheduleViewModel,
+                            onBack = { navController.popBackStack() },
+                            onNavigateToDebug = { navController.navigate(Screen.Debug.route) },
+                            onOpenFeatureTour = { navController.navigate("feature_tour") }
+                        )
+                    }
+                }
+                composable("feature_tour") {
+                    DetailDestinationContainer {
+                        FeatureTourScreen(
+                            onFinish = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable(Screen.Debug.route) {
+                    DetailDestinationContainer {
+                        DebugScreen(
+                            viewModel = profileViewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+                composable(
+                    route = Screen.LessonDetail.route,
+                    arguments = listOf(navArgument("lessonId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    DetailDestinationContainer {
+                        val lessonId = backStackEntry.arguments?.getString("lessonId")
+                        val lesson = remember(lessonId) {
+                            lessonId?.let { scheduleViewModel.getLessonById(it) }
+                        }
+                        LessonDetailScreen(
+                            lesson = lesson,
+                            onBack = { navController.popBackStack() },
+                            onTeacherClick = { teacherName ->
+                                val encodedName = URLEncoder.encode(teacherName, "UTF-8")
+                                navController.navigate("teacher/$encodedName")
+                            }
+                        )
+                    }
+                }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                composable(
+                    route = Screen.TeacherProfile.route,
+                    arguments = listOf(navArgument("teacherName") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    DetailDestinationContainer {
+                        val teacherName = backStackEntry.arguments?.getString("teacherName")?.let {
+                            URLDecoder.decode(it, "UTF-8")
+                        } ?: "Неизвестный преподаватель"
 
-                    val searchInteractionSource = remember { MutableInteractionSource() }
-                    val isSearchPressed by searchInteractionSource.collectIsPressedAsState()
-                    val searchScale by animateFloatAsState(
-                        targetValue = if (isSearchPressed) 0.92f else 1f,
-                        animationSpec = AppMotionScheme.fastSpatialSpec(),
-                        label = "searchScale"
-                    )
+                        TeacherProfileScreen(
+                            teacherName = teacherName,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
 
-                    Surface(
-                        onClick = {
-                            haptic.lightTick()
-                            navController.navigate(Screen.Search.route)
-                        },
-                        interactionSource = searchInteractionSource,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                composable(Screen.Todo.route) {
+                    DetailDestinationContainer {
+                        TodoScreen(
+                            scheduleViewModel = scheduleViewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+
+                composable(Screen.Search.route) {
+                    DetailDestinationContainer {
+                        SearchOverlay(
+                            onDismiss = { navController.popBackStack() },
+                            allLessons = scheduleViewModel.lessons,
+                            onLessonClick = { lesson ->
+                                navController.navigate("lesson/${lesson.id}")
+                            },
+                            onTeacherClick = { teacherName ->
+                                val encodedName = URLEncoder.encode(teacherName, "UTF-8")
+                                navController.navigate("teacher/$encodedName")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        CompositionLocalProvider(LocalBottomNavContentPadding provides navPadding) {
+            if (isExpanded) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(visible = isMainScreen) {
+                        ExpressiveSideNavigationRail(
+                            items = BottomNavItems,
+                            currentRoute = currentDestination?.route,
+                            onItemClick = handleNavItemClick
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        navHostContent()
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    navHostContent()
+
+                    AnimatedVisibility(
+                        visible = isMainScreen,
+                        enter = slideInVertically(
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            initialOffsetY = { it }
+                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+                        exit = slideOutVertically(
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            targetOffsetY = { it }
+                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                         modifier = Modifier
-                            .size(56.dp)
-                            .graphicsLayer {
-                                scaleX = searchScale
-                                scaleY = searchScale
-                            }
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Поиск",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        ExpressiveBottomNavigationBar(
+                            items = BottomNavItems,
+                            currentRoute = currentDestination?.route,
+                            isMediumWidth = isMedium,
+                            onItemClick = handleNavItemClick
+                        )
                     }
                 }
             }

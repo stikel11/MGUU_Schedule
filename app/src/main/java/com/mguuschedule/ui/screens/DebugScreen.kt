@@ -26,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mguuschedule.repository.AppDatabase
-import com.mguuschedule.ui.components.TopScrimProtection
 import com.mguuschedule.util.AppLogger
 import com.mguuschedule.util.CrashHandler
 import com.mguuschedule.util.NotificationHelper
@@ -461,8 +460,6 @@ fun DebugScreen(
                 }
             }
         }
-
-        TopScrimProtection()
     }
 }
 

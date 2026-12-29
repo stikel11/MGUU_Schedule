@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,14 +27,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mguuschedule.model.EducationLevel
 import com.mguuschedule.model.Group
-import com.mguuschedule.ui.components.CollapsibleScreenTitle
+import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
-import com.mguuschedule.ui.components.StatusBarBlurOverlay
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,7 @@ private fun getItemShape(index: Int, total: Int): Shape = ExpressiveShapes.segme
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     scheduleViewModel: ScheduleViewModel,
+    onBack: () -> Unit = {},
     onNavigateToDebug: () -> Unit = {},
     onOpenFeatureTour: () -> Unit = {}
 ) {
@@ -98,11 +101,45 @@ fun ProfileScreen(
     var showZachetkaSheet by remember { mutableStateOf(false) }
     var showReminderTimeSheet by remember { mutableStateOf(false) }
     var showClearScheduleDialog by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                MediumFlexibleTopAppBar(
+                    title = {
+                        Text(
+                            text = "Настройки",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    subtitle = {
+                        Text(
+                            text = selectedGroup?.name ?: "Профиль не выбран",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            haptic.lightTick()
+                            onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
@@ -130,15 +167,13 @@ fun ProfileScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(innerPadding),
                 contentPadding = PaddingValues(
-                    bottom = innerPadding.calculateBottomPadding() + 100.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
                     start = 16.dp,
                     end = 16.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                item(key = "settings_title", contentType = "title") {
-                    CollapsibleScreenTitle(title = "Настройки")
-                }
 
                 // Секция 1: Профиль студента
                 item(key = "section_profile", contentType = "section") {
@@ -476,8 +511,6 @@ fun ProfileScreen(
                 }
             }
         }
-
-        StatusBarBlurOverlay()
 
         if (showThemeSheet) {
             ThemeSelectionSheet(
@@ -1150,32 +1183,15 @@ fun GroupSelectionSheet(
                 mutableStateOf(selectedGroup?.level ?: EducationLevel.BACHELOR)
             }
 
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                SegmentedButton(
-                    selected = selectedLevelTab == EducationLevel.BACHELOR,
-                    onClick = {
-                        haptic.selection()
-                        selectedLevelTab = EducationLevel.BACHELOR
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) {
-                    Text("Бакалавриат", fontWeight = FontWeight.Bold)
-                }
-                SegmentedButton(
-                    selected = selectedLevelTab == EducationLevel.MASTER,
-                    onClick = {
-                        haptic.selection()
-                        selectedLevelTab = EducationLevel.MASTER
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) {
-                    Text("Магистратура", fontWeight = FontWeight.Bold)
-                }
-            }
+            val levels = listOf(EducationLevel.BACHELOR, EducationLevel.MASTER)
+            ExpressiveConnectedSingleChoiceGroup(
+                options = listOf("Бакалавриат", "Магистратура"),
+                selectedIndex = if (selectedLevelTab == EducationLevel.BACHELOR) 0 else 1,
+                onOptionSelected = { index ->
+                    selectedLevelTab = levels[index]
+                },
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
 
             OutlinedTextField(
                 value = searchQuery,

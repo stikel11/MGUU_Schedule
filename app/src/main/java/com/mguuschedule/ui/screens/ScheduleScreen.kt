@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,12 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mguuschedule.model.ControlPoint
 import com.mguuschedule.model.Lesson
-import com.mguuschedule.ui.components.CollapsibleScreenTitle
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
-import com.mguuschedule.ui.components.PhotosStyleRefreshContainer
-import com.mguuschedule.ui.components.StatusBarBlurOverlay
-import com.mguuschedule.ui.components.StatusBarScrim
-import com.mguuschedule.ui.components.TopScrimProtection
+import com.mguuschedule.ui.components.LocalBottomNavContentPadding
 import com.mguuschedule.ui.components.WeekCalendar
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
@@ -50,14 +50,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+private val SCHEDULE_SUBTITLE_DATE_FORMATTER = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru"))
 
 enum class LessonStatus { PAST, CURRENT, UPCOMING }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScheduleScreen(
     viewModel: ScheduleViewModel,
+    groupName: String? = null,
     unreadNotificationCount: Int = 0,
     onNotificationHistoryClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
@@ -73,9 +78,28 @@ fun ScheduleScreen(
     val haptic = rememberHapticFeedback()
     val context = LocalContext.current
     val isDarkTheme = LocalIsDarkTheme.current
-    
+    val bottomNavPadding = LocalBottomNavContentPadding.current
+
     val snackbarHostState = remember { SnackbarHostState() }
-    
+    val pullToRefreshState = rememberPullToRefreshState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    var wasRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) {
+            wasRefreshing = true
+        } else if (wasRefreshing) {
+            wasRefreshing = false
+            val msg = viewModel.refreshStatusText
+            if (msg.isNotBlank()) {
+                snackbarHostState.showSnackbar(
+                    message = msg,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+    }
+
     val currentDateTimeState = produceState(LocalDate.now() to LocalTime.now()) {
         while (true) {
             delay(60_000L)
@@ -94,168 +118,230 @@ fun ScheduleScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
-        ) { innerPadding ->
-            PhotosStyleRefreshContainer(
-                isRefreshing = isRefreshing,
-                onRefresh = {
-                    haptic.gestureThreshold()
-                    viewModel.refreshSchedule()
+    val scheduleSubtitle = remember(selectedDate, currentDate, groupName) {
+        val dateLabel = selectedDate.format(SCHEDULE_SUBTITLE_DATE_FORMATTER)
+        val dayPrefix = if (selectedDate.isEqual(currentDate)) "Сегодня, $dateLabel" else dateLabel
+        if (!groupName.isNullOrBlank()) "$dayPrefix • $groupName" else dayPrefix
+    }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            MediumFlexibleTopAppBar(
+                title = {
+                    Text(
+                        text = "Расписание",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
-                statusText = viewModel.refreshStatusText,
-                isError = viewModel.refreshIsError,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(innerPadding)
-            ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        bottom = innerPadding.calculateBottomPadding() + 100.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Item 0: Uniform CollapsibleScreenTitle ("Расписание")
-                    item(key = "schedule_title", contentType = "title") {
-                        CollapsibleScreenTitle(
-                            title = "Расписание",
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-
-                    // Item 1: WeekCalendar
-                    item(key = "week_calendar", contentType = "calendar") {
-                        WeekCalendar(
-                            selectedDate = selectedDate,
-                            onDateSelected = { viewModel.onDateSelected(it) },
-                            unreadNotificationCount = unreadNotificationCount,
-                            onNotificationHistoryClick = onNotificationHistoryClick,
-                            onSettingsClick = onSettingsClick,
-                            onShareDayClick = {
-                                val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                                val shareStyle = appPrefs.getInt("share_card_style", 0)
-                                ScheduleImageRenderer.shareDaySchedule(
-                                    context = context,
-                                    date = selectedDate,
-                                    lessons = viewModel.lessonsForSelectedDay.value,
-                                    isDarkTheme = isDarkTheme,
-                                    shareStyle = shareStyle
-                                )
+                subtitle = {
+                    Text(
+                        text = scheduleSubtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                actions = {
+                    IconButton(onClick = {
+                        haptic.lightTick()
+                        onNotificationHistoryClick()
+                    }) {
+                        BadgedBox(
+                            badge = {
+                                if (unreadNotificationCount > 0) {
+                                    Badge()
+                                }
                             }
+                        ) {
+                            Icon(
+                                imageVector = if (unreadNotificationCount > 0) {
+                                    Icons.Rounded.NotificationsActive
+                                } else {
+                                    Icons.Rounded.NotificationsNone
+                                },
+                                contentDescription = "История уведомлений"
+                            )
+                        }
+                    }
+                    IconButton(onClick = {
+                        haptic.lightTick()
+                        onSettingsClick()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Настройки"
                         )
                     }
-
-                    // Item 2: Offline banner if offline
-                    if (!isOnline) {
-                        item(key = "offline_banner", contentType = "banner") {
-                            OfflineBanner()
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                scrollBehavior = scrollBehavior
+            )
+        },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomNavPadding)
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                haptic.gestureThreshold()
+                viewModel.refreshSchedule()
+            },
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullToRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = 4.dp,
+                    bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 20.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Item 0: WeekCalendar
+                item(key = "week_calendar", contentType = "calendar") {
+                    WeekCalendar(
+                        selectedDate = selectedDate,
+                        onDateSelected = { viewModel.onDateSelected(it) },
+                        onShareDayClick = {
+                            val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                            val shareStyle = appPrefs.getInt("share_card_style", 0)
+                            ScheduleImageRenderer.shareDaySchedule(
+                                context = context,
+                                date = selectedDate,
+                                lessons = viewModel.lessonsForSelectedDay.value,
+                                isDarkTheme = isDarkTheme,
+                                shareStyle = shareStyle
+                            )
                         }
+                    )
+                }
+
+                // Item 1: Offline banner if offline
+                if (!isOnline) {
+                    item(key = "offline_banner", contentType = "banner") {
+                        OfflineBanner()
                     }
+                }
 
-                    // Items 3..N: Schedule lessons or loading/error/empty states wrapped in AnimatedContent
-                    item(key = "schedule_content", contentType = "day_content") {
-                        val daySnapshot = remember(selectedDate, lessons) {
-                            selectedDate to lessons
-                        }
-                        AnimatedContent(
-                            targetState = daySnapshot,
-                            contentKey = { it.first },
-                            transitionSpec = {
-                                val isForward = targetState.first.isAfter(initialState.first)
-                                val slideDir = if (isForward) 1 else -1
-                                (slideInHorizontally(
-                                    animationSpec = AppMotionScheme.defaultSpatialSpec(),
-                                    initialOffsetX = { fullWidth -> slideDir * (fullWidth / 5) }
-                                ) + fadeIn(animationSpec = AppMotionScheme.fastEffectsSpec()))
-                                    .togetherWith(
-                                        slideOutHorizontally(
-                                            animationSpec = AppMotionScheme.fastSpatialSpec(),
-                                            targetOffsetX = { fullWidth -> -slideDir * (fullWidth / 5) }
-                                        ) + fadeOut(animationSpec = AppMotionScheme.fastEffectsSpec())
+                // Item 2: Schedule lessons or loading/error/empty states wrapped in AnimatedContent
+                item(key = "schedule_content", contentType = "day_content") {
+                    val daySnapshot = remember(selectedDate, lessons) {
+                        selectedDate to lessons
+                    }
+                    AnimatedContent(
+                        targetState = daySnapshot,
+                        contentKey = { it.first },
+                        transitionSpec = {
+                            val isForward = targetState.first.isAfter(initialState.first)
+                            val slideDir = if (isForward) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = AppMotionScheme.defaultSpatialSpec(),
+                                initialOffsetX = { fullWidth -> slideDir * (fullWidth / 5) }
+                            ) + fadeIn(animationSpec = AppMotionScheme.fastEffectsSpec()))
+                                .togetherWith(
+                                    slideOutHorizontally(
+                                        animationSpec = AppMotionScheme.fastSpatialSpec(),
+                                        targetOffsetX = { fullWidth -> -slideDir * (fullWidth / 5) }
+                                    ) + fadeOut(animationSpec = AppMotionScheme.fastEffectsSpec())
+                                )
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "day_spatial_transition"
+                    ) { (_, lessonsForTargetDate) ->
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (uiState is ScheduleUiState.Loading && !isRefreshing) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 60.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ExpressiveLoadingIndicator(
+                                        modifier = Modifier.size(48.dp),
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                    .using(SizeTransform(clip = false))
-                            },
-                            label = "day_spatial_transition"
-                        ) { (_, lessonsForTargetDate) ->
-                            
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (uiState is ScheduleUiState.Loading && !isRefreshing) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 60.dp),
-                                        contentAlignment = Alignment.Center
+                                }
+                            } else if (uiState is ScheduleUiState.Error && lessonsForTargetDate.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 40.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(24.dp)
                                     ) {
-                                        ExpressiveLoadingIndicator(
-                                            modifier = Modifier.size(36.dp),
-                                            color = MaterialTheme.colorScheme.primary
+                                        Text(
+                                            text = "Ошибка загрузки",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold
                                         )
-                                    }
-                                } else if (uiState is ScheduleUiState.Error && lessonsForTargetDate.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 40.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.padding(24.dp)
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = uiState.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Button(
+                                            onClick = {
+                                                haptic.click()
+                                                viewModel.refreshSchedule()
+                                            },
+                                            shape = CircleShape,
+                                            modifier = Modifier.padding(top = 16.dp)
                                         ) {
-                                            Text(
-                                                text = "Ошибка загрузки", 
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = uiState.message, 
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    haptic.click()
-                                                    viewModel.refreshSchedule()
-                                                },
-                                                shape = CircleShape,
-                                                modifier = Modifier.padding(top = 16.dp)
-                                            ) {
-                                                Text("Повторить", fontWeight = FontWeight.Bold)
-                                            }
+                                            Text("Повторить", fontWeight = FontWeight.Bold)
                                         }
                                     }
-                                } else if (lessonsForTargetDate.isEmpty()) {
-                                    EmptySchedule()
-                                } else {
-                                    lessonsForTargetDate.forEachIndexed { index, lesson ->
-                                        val linkedCps = lessonControlPointsMap[lesson.lessonKey]
-                                            ?: lessonControlPointsMap[lesson.legacyLessonKey]
-                                            ?: emptyList()
-                                        val summary = addonsMap[lesson.lessonKey]
-                                            ?: addonsMap[lesson.legacyLessonKey]
-                                        val hasAddon = activeAddonLessonKeys.contains(lesson.lessonKey) ||
-                                            activeAddonLessonKeys.contains(lesson.legacyLessonKey)
-                                        LessonItemWithBreak(
-                                            lesson = lesson,
-                                            nextLesson = lessonsForTargetDate.getOrNull(index + 1),
-                                            currentTimeProvider = { currentDateTimeState.value.second },
-                                            currentDate = currentDate,
-                                            hasAddon = hasAddon,
-                                            addonSummary = summary,
-                                            controlPoints = linkedCps,
-                                            onClick = { onLessonClick(lesson) },
-                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                        )
-                                    }
+                                }
+                            } else if (lessonsForTargetDate.isEmpty()) {
+                                EmptySchedule()
+                            } else {
+                                lessonsForTargetDate.forEachIndexed { index, lesson ->
+                                    val linkedCps = lessonControlPointsMap[lesson.lessonKey]
+                                        ?: lessonControlPointsMap[lesson.legacyLessonKey]
+                                        ?: emptyList()
+                                    val summary = addonsMap[lesson.lessonKey]
+                                        ?: addonsMap[lesson.legacyLessonKey]
+                                    val hasAddon = activeAddonLessonKeys.contains(lesson.lessonKey) ||
+                                        activeAddonLessonKeys.contains(lesson.legacyLessonKey)
+                                    LessonItemWithBreak(
+                                        lesson = lesson,
+                                        nextLesson = lessonsForTargetDate.getOrNull(index + 1),
+                                        currentTimeProvider = { currentDateTimeState.value.second },
+                                        currentDate = currentDate,
+                                        hasAddon = hasAddon,
+                                        addonSummary = summary,
+                                        controlPoints = linkedCps,
+                                        onClick = { onLessonClick(lesson) },
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
                                 }
                             }
                         }
@@ -263,9 +349,6 @@ fun ScheduleScreen(
                 }
             }
         }
-
-        // Переиспользуемая полоса градиента в зоне статус-бара
-        StatusBarBlurOverlay()
     }
 }
 

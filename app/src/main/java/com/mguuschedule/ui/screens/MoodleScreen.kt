@@ -231,38 +231,21 @@ fun MoodleScreen(
             }
 
             // Переключатель вкладок (Курсы / Задания / Портал)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MoodleTab.entries.forEach { tab ->
-                    val selected = viewModel.activeTab == tab
+            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
+                options = MoodleTab.entries.map { tab ->
                     val badge = when (tab) {
                         MoodleTab.COURSES -> if (viewModel.courses.isNotEmpty()) " (${viewModel.courses.size})" else ""
                         MoodleTab.DEADLINES -> if (viewModel.deadlines.isNotEmpty()) " (${viewModel.deadlines.size})" else ""
                         MoodleTab.PORTAL -> ""
                     }
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            haptic.lightTick()
-                            viewModel.selectTab(tab)
-                        },
-                        label = {
-                            Text(
-                                text = "${tab.label}$badge",
-                                maxLines = 1,
-                                softWrap = false,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+                    "${tab.label}$badge"
+                },
+                selectedIndex = MoodleTab.entries.indexOf(viewModel.activeTab).coerceAtLeast(0),
+                onOptionSelected = { index ->
+                    viewModel.selectTab(MoodleTab.entries[index])
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
 
             // Контент активной вкладки с MD3E Fade-Through анимацией
             AnimatedContent(
@@ -1143,27 +1126,15 @@ private fun MoodleCourseDetailScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedSubTab == 0,
-                    onClick = { selectedSubTab = 0 },
-                    label = { Text("Материалы (${sections.sumOf { it.modules.size }})") },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = selectedSubTab == 1,
-                    onClick = { selectedSubTab = 1 },
-                    label = { Text("Оценки (${grades.size})") },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
+                options = listOf(
+                    "Материалы (${sections.sumOf { it.modules.size }})",
+                    "Оценки (${grades.size})"
+                ),
+                selectedIndex = selectedSubTab,
+                onOptionSelected = { selectedSubTab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

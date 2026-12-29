@@ -6,7 +6,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,21 +14,23 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.IntOffset
 
 /**
- * Единая система движения в стиле Material 3 Expressive и нативных приложений Google (Pixel / Android 15–16).
+ * Единая система движения на базе официального Material 3 Expressive `MotionScheme`.
  *
- * - Spatial-пружины — для локальной геометрии (чипы, кнопки, карточки, индикаторы).
- * - Effects-пружины (damping = 1.0f) — для цвета и прозрачности без перелёта.
- * - Полноэкранная навигация и Predictive Back (`predictivePopEnterTransition` / `predictivePopExitTransition`
- *   в Navigation Compose 2.10+ с учётом стороны свайпа `swipeEdge`):
- *   - 100% непрозрачные поверхности (без cross-fade ghosting);
- *   - верхний экран с физическим скруглением углов устройства и лёгким масштабированием (`0.92f`)
- *     полностью уходит за границу экрана в направлении жеста (не «схлопывается в центр»);
- *   - нижний экран плавно выезжает из параллакса (`-24%`, `scale 0.94f -> 1.0f`), как в Pixel Settings.
+ * - Локальные spring-спецификации делегируются напрямую `MotionScheme.expressive()`.
+ * - Полноэкранные переходы вперёд/назад используют мягкую пружину без перелёта за край экрана
+ *   (`dampingRatio = 0.92f`), чтобы при переходе не возникали чёрные зазоры.
+ * - Интерактивный жест Predictive Back (`predictivePopEnterTransition` / `predictivePopExitTransition`)
+ *   остаётся на линейно скраббируемом `tween`, так как Navigation Compose 2.10+ синхронизирует его
+ *   с прогрессом жеста `0f..1f`.
  */
 object AppMotionScheme {
+
+    private val ExpressiveScheme: MotionScheme = MotionScheme.expressive()
 
     val StandardEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val StandardDecelerateEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
@@ -37,112 +38,85 @@ object AppMotionScheme {
     val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-    // --- Официальные MD3 Expressive Spatial Springs ---
-    fun <T> fastSpatialSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.6f,
-        stiffness = 800f
-    )
+    // --- Официальные MD3 Expressive Spatial & Effects Springs ---
+    fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.fastSpatialSpec()
 
-    fun <T> defaultSpatialSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.8f,
+    fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.defaultSpatialSpec()
+
+    fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.slowSpatialSpec()
+
+    fun <T> expressiveSpatialSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.defaultSpatialSpec()
+
+    fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.fastEffectsSpec()
+
+    fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.defaultEffectsSpec()
+
+    fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = ExpressiveScheme.slowEffectsSpec()
+
+    // Пружина для полноэкранного сдвига без перелёта за границу экрана
+    private val DetailSlideSpring: FiniteAnimationSpec<IntOffset> = spring(
+        dampingRatio = 0.92f,
+        stiffness = 380f
+    )
+    private val DetailScaleSpring: FiniteAnimationSpec<Float> = spring(
+        dampingRatio = 0.92f,
         stiffness = 380f
     )
 
-    fun <T> slowSpatialSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.8f,
-        stiffness = 200f
-    )
-
-    fun <T> expressiveSpatialSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.75f,
-        stiffness = 380f
-    )
-
-    // --- Официальные MD3 Expressive Effects Springs (без перелёта) ---
-    fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 1.0f,
-        stiffness = 3800f
-    )
-
-    fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 1.0f,
-        stiffness = 1600f
-    )
-
-    fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 1.0f,
-        stiffness = 800f
-    )
-
-    // 1. Переключение верхнеуровневых вкладок BottomBar (официальный MD3 Fade Through:
-    // старая вкладка полностью исчезает за 90 мс, новая появляется после 90 мс — без пересечения и ghosting)
+    // 1. Переключение верхнеуровневых вкладок (spring-based MD3E Fade Through)
     fun tabEnterTransition(): EnterTransition =
         fadeIn(
-            animationSpec = tween(
-                durationMillis = 210,
-                delayMillis = 90,
-                easing = EmphasizedDecelerateEasing
-            )
+            animationSpec = ExpressiveScheme.defaultEffectsSpec()
         ) + scaleIn(
             initialScale = 0.96f,
-            animationSpec = tween(
-                durationMillis = 210,
-                delayMillis = 90,
-                easing = EmphasizedDecelerateEasing
-            )
+            animationSpec = ExpressiveScheme.defaultSpatialSpec()
         )
 
     fun tabExitTransition(): ExitTransition =
         fadeOut(
-            animationSpec = tween(
-                durationMillis = 90,
-                easing = EmphasizedAccelerateEasing
-            )
+            animationSpec = ExpressiveScheme.fastEffectsSpec()
         )
 
-    // 2. Переход вперёд на детальный экран (Pixel Settings / Android 15–16):
-    // новый экран плавно въезжает справа, старый уходит в параллакс -24% + scale 0.94f.
+    // 2. Переход вперёд на детальный экран (spring-interruptible без перелёта за край)
     fun detailEnterTransition(): EnterTransition =
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing),
+            animationSpec = DetailSlideSpring,
             initialOffsetX = { fullWidth -> fullWidth }
         )
 
     fun detailBackgroundExitTransition(): ExitTransition =
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing),
+            animationSpec = DetailSlideSpring,
             targetOffsetX = { fullWidth -> -(fullWidth * 0.24f).toInt() }
         ) + scaleOut(
             targetScale = 0.94f,
             transformOrigin = TransformOrigin.Center,
-            animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing)
+            animationSpec = DetailScaleSpring
         )
 
     // 3. Возврат по кнопке «Назад» (TopBar / 3-кнопочная навигация)
     fun detailBackgroundPopEnterTransition(): EnterTransition =
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing),
+            animationSpec = DetailSlideSpring,
             initialOffsetX = { fullWidth -> -(fullWidth * 0.24f).toInt() }
         ) + scaleIn(
             initialScale = 0.94f,
             transformOrigin = TransformOrigin.Center,
-            animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing)
+            animationSpec = DetailScaleSpring
         )
 
     fun detailPopExitTransition(): ExitTransition =
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing),
+            animationSpec = DetailSlideSpring,
             targetOffsetX = { fullWidth -> fullWidth }
         ) + scaleOut(
             targetScale = 0.92f,
             transformOrigin = TransformOrigin.Center,
-            animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing)
+            animationSpec = DetailScaleSpring
         )
 
     // 4. Нативный Predictive Back жест в NavHost 2.10+ с учётом края свайпа (EDGE_LEFT / EDGE_RIGHT).
-    // Работает одинаково чисто и при медленном удержании жеста, и при быстром смахивании (fling):
-    // закрываемый экран с реальным скруглением углов и тенью плавно уходит за край экрана
-    // по направлению жеста, а предыдущий выезжает из параллакса (-24% / +24%) без ghosting.
+    // Остаётся на tween, чтобы прогресс свайпа скраббился строго 1:1.
     fun detailPredictivePopEnterTransition(swipeEdge: Int): EnterTransition {
         val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
         return slideInHorizontally(
