@@ -22,9 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.mguuschedule.repository.LessonTaskEntity
+import com.mguuschedule.ui.components.ExpressiveEmptyState
 import com.mguuschedule.util.rememberHapticFeedback
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TodoScreen(
     scheduleViewModel: ScheduleViewModel,
@@ -144,10 +145,13 @@ fun TodoScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (filterCompleted) "Завершенных задач нет" else "Нет активных задач",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ExpressiveEmptyState(
+                        title = if (filterCompleted) "Завершенных задач нет" else "Нет активных задач",
+                        subtitle = if (filterCompleted) "Выполненные задачи появятся здесь" else "Добавьте задачу выше, чтобы ничего не забыть",
+                        polygon = if (filterCompleted) MaterialShapes.Sunny else MaterialShapes.Clover4Leaf,
+                        icon = if (filterCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
+                        containerColor = if (filterCompleted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (filterCompleted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
             } else {

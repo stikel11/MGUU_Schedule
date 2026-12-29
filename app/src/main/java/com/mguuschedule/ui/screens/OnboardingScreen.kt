@@ -30,13 +30,14 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +60,7 @@ import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnboardingScreen(
     groupsUiState: GroupsUiState,
@@ -298,34 +300,32 @@ fun OnboardingContent(
                                     key = { _, group -> group.id },
                                     contentType = { _, _ -> "group" }
                                 ) { index, group ->
-                                    Surface(
+                                    SegmentedListItem(
                                         onClick = {
                                             haptic.success()
                                             onGroupSelected(group)
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = ExpressiveShapes.segmentedItem(index, groups.size),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        ListItem(
-                                            headlineContent = {
-                                                Text(
-                                                    group.name,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                            },
-                                            leadingContent = {
-                                                Icon(
-                                                    Icons.Rounded.Group,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(22.dp),
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            },
-                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                                        )
-                                    }
+                                        shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
+                                        colors = ListItemDefaults.segmentedColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                        ),
+                                        leadingContent = {
+                                            Icon(
+                                                Icons.Rounded.Group,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(22.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        content = {
+                                            Text(
+                                                group.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
                         }

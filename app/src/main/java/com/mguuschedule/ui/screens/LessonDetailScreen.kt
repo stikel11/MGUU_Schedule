@@ -32,7 +32,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +50,14 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import com.mguuschedule.ui.components.LocalNavAnimatedVisibilityScope
+import com.mguuschedule.ui.components.LocalSharedTransitionScope
 import com.mguuschedule.ui.components.PredictiveBackContainer
+import com.mguuschedule.ui.theme.AppMotionScheme
+import com.mguuschedule.ui.theme.ExpressiveShapes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -206,7 +213,7 @@ fun InteractiveFloorMap(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
-    val state = rememberTransformableState { zoomChange, offsetChange, _ ->
+    val state = rememberTransformableState { _, zoomChange, offsetChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, 4f)
         if (scale <= 1.05f) {
             scale = 1f
@@ -427,7 +434,7 @@ fun FullscreenImagePreviewDialog(
                 var scale by remember { mutableFloatStateOf(1f) }
                 var offset by remember { mutableStateOf(Offset.Zero) }
 
-                val state = rememberTransformableState { zoomChange, offsetChange, _ ->
+                val state = rememberTransformableState { _, zoomChange, offsetChange, _ ->
                     scale = (scale * zoomChange).coerceIn(1f, 4f)
                     if (scale <= 1.05f) {
                         scale = 1f
@@ -595,7 +602,7 @@ fun TaskItemRow(
     val deadlineFormatted = remember(task.deadlineEpoch) {
         task.deadlineEpoch?.let {
             val date = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
-            val monthName = date.month.getDisplayName(TextStyle.SHORT, Locale("ru"))
+            val monthName = date.month.getDisplayName(TextStyle.SHORT, Locale.forLanguageTag("ru"))
             "до ${date.dayOfMonth} $monthName"
         }
     }
@@ -673,7 +680,11 @@ fun TaskItemRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalSharedTransitionApi::class
+)
 @Composable
 fun LessonDetailScreen(
     lesson: Lesson?,
@@ -818,10 +829,26 @@ fun LessonDetailScreen(
                     )
             ) {
 
-                // Lesson Main Card
+                // Lesson Main Card with SharedTransitionLayout bounds
+                val sharedTransitionScope = LocalSharedTransitionScope.current
+                val animatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
+                val heroSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    with(sharedTransitionScope) {
+                        Modifier.sharedBounds(
+                            sharedContentState = rememberSharedContentState(key = "lesson-card-${lesson.id}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> AppMotionScheme.defaultSpatialSpec() }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(heroSharedModifier),
+                    shape = ExpressiveShapes.ExtraHeroCard,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
@@ -838,8 +865,7 @@ fun LessonDetailScreen(
                             ) {
                                 Text(
                                     text = typeFormatted,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
@@ -847,8 +873,7 @@ fun LessonDetailScreen(
 
                             Text(
                                 text = "${lesson.startTime} – ${lesson.endTime}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
@@ -858,10 +883,8 @@ fun LessonDetailScreen(
                         // Middle Block: Subject Title
                         Text(
                             text = lesson.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            lineHeight = 26.sp
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -1282,24 +1305,97 @@ fun LessonDetailScreen(
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                     } else {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            materialList.forEach { item ->
-                                MaterialItemRow(
-                                    item = item,
-                                    onClick = {
-                                        haptic.click()
-                                        if (isImageMaterial(item) && !item.uriOrUrl.startsWith("http", ignoreCase = true)) {
-                                            previewImageItem = item
-                                        } else {
-                                            com.mguuschedule.util.MaterialOpenHelper.openMaterial(context, item)
+                        val localImageMaterials = remember(materialList) {
+                            materialList.filter { isImageMaterial(it) && !it.uriOrUrl.startsWith("http", ignoreCase = true) }
+                        }
+                        val otherMaterials = remember(materialList) {
+                            materialList.filterNot { isImageMaterial(it) && !it.uriOrUrl.startsWith("http", ignoreCase = true) }
+                        }
+
+                        if (localImageMaterials.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalMultiBrowseCarousel(
+                                state = rememberCarouselState { localImageMaterials.size },
+                                preferredItemWidth = 186.dp,
+                                itemSpacing = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(152.dp)
+                            ) { index ->
+                                val imageItem = localImageMaterials[index]
+                                val thumbnail = rememberImageThumbnail(imageItem.uriOrUrl, targetSizePx = 420)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .maskClip(MaterialTheme.shapes.extraLarge)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable {
+                                            haptic.click()
+                                            previewImageItem = imageItem
                                         }
-                                    },
-                                    onDelete = {
-                                        haptic.click()
-                                        viewModel.deleteMaterial(item.id)
+                                ) {
+                                    if (thumbnail != null) {
+                                        Image(
+                                            bitmap = thumbnail,
+                                            contentDescription = imageItem.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .align(Alignment.Center)
+                                        )
                                     }
-                                )
+                                    Surface(
+                                        onClick = {
+                                            haptic.click()
+                                            viewModel.deleteMaterial(imageItem.id)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                            .size(28.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Удалить изображение",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (otherMaterials.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                otherMaterials.forEach { item ->
+                                    MaterialItemRow(
+                                        item = item,
+                                        onClick = {
+                                            haptic.click()
+                                            if (isImageMaterial(item) && !item.uriOrUrl.startsWith("http", ignoreCase = true)) {
+                                                previewImageItem = item
+                                            } else {
+                                                com.mguuschedule.util.MaterialOpenHelper.openMaterial(context, item)
+                                            }
+                                        },
+                                        onDelete = {
+                                            haptic.click()
+                                            viewModel.deleteMaterial(item.id)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1599,7 +1695,7 @@ fun LessonDetailScreen(
                     FilterChip(
                         selected = selectedDeadlineOption == 1,
                         onClick = { selectedDeadlineOption = 1 },
-                        label = { Text("Ко дню пары (${lessonDate.dayOfMonth} ${lessonDate.month.getDisplayName(TextStyle.SHORT, Locale("ru"))})") },
+                        label = { Text("Ко дню пары (${lessonDate.dayOfMonth} ${lessonDate.month.getDisplayName(TextStyle.SHORT, Locale.forLanguageTag("ru"))})") },
                         shape = CircleShape
                     )
 
@@ -1611,7 +1707,7 @@ fun LessonDetailScreen(
                     )
 
                     val customLabel = if (customDeadlineDate != null && selectedDeadlineOption == 3) {
-                        "${customDeadlineDate!!.dayOfMonth} ${customDeadlineDate!!.month.getDisplayName(TextStyle.SHORT, Locale("ru"))}"
+                        "${customDeadlineDate!!.dayOfMonth} ${customDeadlineDate!!.month.getDisplayName(TextStyle.SHORT, Locale.forLanguageTag("ru"))}"
                     } else {
                         "Выбрать дату..."
                     }
@@ -1684,7 +1780,7 @@ fun LessonDetailScreen(
     if (showUrlDialog) {
         var titleValue by remember { mutableStateOf("") }
         var urlValue by remember { mutableStateOf("") }
-        val clipboardManager = LocalClipboardManager.current
+        val clipboard = LocalClipboard.current
 
         ModalBottomSheet(
             onDismissRequest = { showUrlDialog = false },
@@ -1700,8 +1796,7 @@ fun LessonDetailScreen(
             ) {
                 Text(
                     text = "Прикрепить ссылку",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 
@@ -1738,9 +1833,12 @@ fun LessonDetailScreen(
 
                 AssistChip(
                     onClick = {
-                        val clip = clipboardManager.getText()
-                        if (!clip.isNullOrBlank()) {
-                            urlValue = clip.text
+                        scope.launch {
+                            val clipData = clipboard.getClipEntry()?.clipData
+                            val pasted = clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                            if (!pasted.isNullOrBlank()) {
+                                urlValue = pasted
+                            }
                         }
                     },
                     label = { Text("Вставить из буфера") },

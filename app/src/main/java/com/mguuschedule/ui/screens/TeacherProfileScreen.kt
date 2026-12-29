@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,8 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mguuschedule.model.CampusReview
 import com.mguuschedule.model.CampusTeacher
+import com.mguuschedule.ui.components.ExpressiveEmptyState
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
+import com.mguuschedule.ui.components.ExpressiveShapeBadge
 import com.mguuschedule.ui.theme.AppMotionScheme
+import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 import java.util.Locale
 
@@ -45,7 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.compose.ui.graphics.Color
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TeacherProfileScreen(
     teacherName: String,
@@ -125,40 +129,19 @@ fun TeacherProfileScreen(
                                 .padding(top = innerPadding.calculateTopPadding()),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(24.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CloudOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(56.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = "Ошибка загрузки",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = state.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Button(
-                                    onClick = {
-                                        haptic.click()
-                                        viewModel.loadProfile()
-                                    },
-                                    shape = CircleShape
-                                ) {
-                                    Text("Повторить запрос", fontWeight = FontWeight.Bold)
+                            ExpressiveEmptyState(
+                                title = "Ошибка загрузки",
+                                subtitle = state.message,
+                                polygon = MaterialShapes.SoftBurst,
+                                icon = Icons.Rounded.CloudOff,
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                actionLabel = "Повторить запрос",
+                                onAction = {
+                                    haptic.click()
+                                    viewModel.loadProfile()
                                 }
-                            }
+                            )
                         }
                     }
                     is TeacherUiState.NotFound -> {
@@ -168,43 +151,20 @@ fun TeacherProfileScreen(
                                 .padding(top = innerPadding.calculateTopPadding()),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(24.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.size(80.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PersonOff,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(36.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Text(
-                                    text = "Профиль не найден",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Преподаватель отсутствует в базе отзывов Campus.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                            ExpressiveEmptyState(
+                                title = "Профиль не найден",
+                                subtitle = "Преподаватель отсутствует в базе отзывов Campus.",
+                                polygon = MaterialShapes.Ghostish,
+                                icon = Icons.Rounded.PersonOff,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     is TeacherUiState.Success -> {
                         TeacherProfileContent(
                             teacher = state.teacher,
+                            fallbackName = teacherName,
                             contentPadding = PaddingValues(
                                 top = innerPadding.calculateTopPadding() + 8.dp,
                                 bottom = innerPadding.calculateBottomPadding() + 32.dp,
@@ -219,60 +179,90 @@ fun TeacherProfileScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TeacherProfileContent(
     teacher: CampusTeacher,
+    fallbackName: String = "",
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
 ) {
     val context = LocalContext.current
+    val initials = remember(fallbackName) {
+        fallbackName.trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "П" }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Учреждение
+        // Учреждение + выразительный аватар Cookie9Sided
         if (teacher.department.isNotBlank() || teacher.university.isNotBlank()) {
             item(key = "workplace", contentType = "workplace") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = ExpressiveShapes.HeroCard,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Место работы",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        ExpressiveShapeBadge(
+                            polygon = MaterialShapes.Cookie9Sided,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(64.dp),
+                            content = {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = teacher.university,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (teacher.department.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = teacher.department,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Место работы",
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.primary
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = teacher.university,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (teacher.department.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = teacher.department,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Рейтинг
+        // Рейтинг (ExtraHeroCard)
         item(key = "rating_summary", contentType = "rating_summary") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                shape = ExpressiveShapes.ExtraHeroCard,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(20.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -281,43 +271,41 @@ fun TeacherProfileContent(
                         Column {
                             Text(
                                 text = "Общий рейтинг",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f)
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                                 Icon(
                                     imageVector = Icons.Rounded.Star,
                                     contentDescription = null,
-                                    tint = if (teacher.rating > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (teacher.rating > 0) String.format(Locale.US, "%.1f", teacher.rating) else "—",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.displaySmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
                         
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            shape = ExpressiveShapes.InnerCard,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
                                     text = teacher.reviewCount.toString(),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleLargeEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "отзывов",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,8 +95,14 @@ fun ProfileScreen(
             listState.animateScrollToItem(0)
         }
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val zachetkaSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
+    val zachetkaSheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
 
     var showGroupSheet by remember { mutableStateOf(false) }
     var showZachetkaSheet by remember { mutableStateOf(false) }
@@ -1148,7 +1155,7 @@ fun ShareStyleSelectionSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GroupSelectionSheet(
     uiState: GroupsUiState,
@@ -1280,52 +1287,49 @@ fun GroupSelectionSheet(
                                     }
 
                                     if (isExpanded) {
-                                        items(
+                                        itemsIndexed(
                                             items = groups,
-                                            key = { it.id },
-                                            contentType = { "group" }
-                                        ) { group ->
+                                            key = { _, group -> group.id },
+                                            contentType = { _, _ -> "group" }
+                                        ) { index, group ->
                                             val isSelected = selectedGroup?.id == group.id
-                                            Card(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable {
-                                                        haptic.success()
-                                                        onGroupSelected(group)
-                                                    },
-                                                shape = RoundedCornerShape(16.dp),
-                                                colors = CardDefaults.cardColors(
-                                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-                                                )
-                                            ) {
-                                                ListItem(
-                                                    headlineContent = {
-                                                        Text(
-                                                            group.name,
-                                                            style = MaterialTheme.typography.bodyLarge,
-                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                        )
-                                                    },
-                                                    leadingContent = {
+                                            SegmentedListItem(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    haptic.success()
+                                                    onGroupSelected(group)
+                                                },
+                                                shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
+                                                colors = ListItemDefaults.segmentedColors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                                                ),
+                                                leadingContent = {
+                                                    Icon(
+                                                        Icons.Rounded.Group,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(24.dp),
+                                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                                    )
+                                                },
+                                                trailingContent = {
+                                                    if (isSelected) {
                                                         Icon(
-                                                            Icons.Rounded.Group,
+                                                            Icons.Rounded.Check,
                                                             contentDescription = null,
-                                                            modifier = Modifier.size(24.dp),
-                                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                                                         )
-                                                    },
-                                                    trailingContent = {
-                                                        if (isSelected) {
-                                                            Icon(
-                                                                Icons.Rounded.Check,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                                            )
-                                                        }
-                                                    },
-                                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                                                )
-                                            }
+                                                    }
+                                                },
+                                                content = {
+                                                    Text(
+                                                        group.name,
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
                                         }
                                     }
                                 }

@@ -24,6 +24,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,10 +52,11 @@ import com.mguuschedule.util.rememberHapticFeedback
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val localeRu = Locale("ru")
+private val localeRu = Locale.forLanguageTag("ru")
 private val SEARCH_FILTERS = listOf("Все", "Предмет", "Преподаватель", "Аудитория")
+private val SEARCH_FILTER_LABELS = listOf("Все", "Предмет", "Препод", "Ауд.")
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchOverlay(
     onDismiss: () -> Unit,
@@ -73,6 +77,20 @@ fun SearchOverlay(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    val searchBarState = rememberSearchBarState()
+    val textFieldState = rememberTextFieldState(initialText = query)
+
+    LaunchedEffect(textFieldState.text) {
+        val currentText = textFieldState.text.toString()
+        if (currentText != query) {
+            viewModel.onQueryChanged(currentText)
+        }
+    }
+    LaunchedEffect(query) {
+        if (textFieldState.text.toString() != query) {
+            textFieldState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -95,6 +113,7 @@ fun SearchOverlay(
                 clearSwipeEdge = event.swipeEdge
                 clearBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
             }
+            textFieldState.clearText()
             viewModel.onQueryChanged("")
             clearBackProgress.animateTo(0f, AppMotionScheme.fastSpatialSpec())
         } catch (_: CancellationException) {
@@ -112,11 +131,13 @@ fun SearchOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(top = 12.dp)
+                .padding(top = 8.dp)
                 .clipToBounds()
         ) {
-            // Верхнее поле поиска
-            Surface(
+            // Официальный Material 3 Expressive SearchBar (contained style)
+            SearchBar(
+                state = searchBarState,
+                colors = SearchBarDefaults.containedColors(state = searchBarState),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -128,83 +149,59 @@ fun SearchOverlay(
                         scaleX = s
                         scaleY = s
                     },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = {
-                        haptic.lightTick()
-                        handleBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
-                    }
-                    
-                    TextField(
-                        value = query,
-                        onValueChange = { viewModel.onQueryChanged(it) },
+                inputField = {
+                    SearchBarDefaults.InputField(
+                        state = textFieldState,
+                        onSearch = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
+                        expanded = false,
+                        onExpandedChange = {},
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .focusRequester(focusRequester),
                         placeholder = { Text("Предмет, преподаватель, 425, КТ...") },
-                        singleLine = true,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        )
-                    )
-                    
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = {
-                            haptic.lightTick()
-                            viewModel.onQueryChanged("")
-                        }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Очистить")
-                        }
-                    }
-                }
-            }
-
-            // Фильтры
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SEARCH_FILTERS.forEach { tag ->
-                    val selected = (selectedFilter == tag)
-                    val label = when (tag) {
-                        "Преподаватель" -> "Препод"
-                        "Аудитория" -> "Ауд."
-                        else -> tag
-                    }
-                    Surface(
-                        onClick = {
-                            haptic.selection()
-                            viewModel.onFilterSelected(tag)
+                        leadingIcon = {
+                            IconButton(onClick = {
+                                haptic.lightTick()
+                                handleBack()
+                            }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                            }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = {
+                                    haptic.lightTick()
+                                    textFieldState.clearText()
+                                    viewModel.onQueryChanged("")
+                                }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        colors = SearchBarDefaults.containedColors(state = searchBarState).inputFieldColors
+                    )
                 }
-            }
+            )
+
+            // Официальная connected-группа фильтров Material 3 Expressive
+            val selectedFilterIndex = SEARCH_FILTERS.indexOf(selectedFilter).coerceAtLeast(0)
+            ExpressiveConnectedSingleChoiceGroup(
+                options = SEARCH_FILTER_LABELS,
+                selectedIndex = selectedFilterIndex,
+                onOptionSelected = { index ->
+                    viewModel.onFilterSelected(SEARCH_FILTERS[index])
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
 
             // Списочный результат по типам
             LazyColumn(
@@ -216,83 +213,25 @@ fun SearchOverlay(
             ) {
                 if (query.isEmpty()) {
                     item(key = "empty_state", contentType = "empty") {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Search,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = "Найдите занятие",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "По предмету, преподавателю, аудитории, дате или 'КТ'",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        ExpressiveEmptyState(
+                            title = "Найдите занятие",
+                            subtitle = "По предмету, преподавателю, аудитории, дате или 'КТ'",
+                            polygon = MaterialShapes.Gem,
+                            icon = Icons.Rounded.Search,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 } else if (results.isEmpty()) {
                     item(key = "no_results_state", contentType = "no_results") {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SearchOff,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = "Ничего не найдено",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Проверьте правильность запроса или смените выбранный фильтр",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        ExpressiveEmptyState(
+                            title = "Ничего не найдено",
+                            subtitle = "Проверьте правильность запроса или смените выбранный фильтр",
+                            polygon = MaterialShapes.Cookie7Sided,
+                            icon = Icons.Rounded.SearchOff,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
                     }
                 } else {
                     items(

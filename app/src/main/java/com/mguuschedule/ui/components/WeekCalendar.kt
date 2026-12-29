@@ -2,6 +2,7 @@ package com.mguuschedule.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,7 +35,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WeekCalendar(
     selectedDate: LocalDate,
@@ -42,12 +43,15 @@ fun WeekCalendar(
     unreadNotificationCount: Int = 0,
     onNotificationHistoryClick: () -> Unit = {},
     onShareDayClick: () -> Unit = {},
+    onShareDayWithStyle: ((Int) -> Unit)? = null,
+    onShareDayAsText: (() -> Unit)? = null,
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showMonthPicker by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
-    val locale = remember { Locale("ru") }
+    var showShareMenu by remember { mutableStateOf(false) }
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val locale = remember { Locale.forLanguageTag("ru") }
     
     val today = remember { LocalDate.now() }
     val baseMonday = remember(today) {
@@ -91,7 +95,7 @@ fun WeekCalendar(
             .fillMaxWidth()
             .padding(bottom = 4.dp)
     ) {
-        // Top Row: Month Picker Button, Notification Bell, Share, and Weather
+        // Top Row: Month Picker Button and SplitButtonLayout Share action
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -115,8 +119,7 @@ fun WeekCalendar(
                 ) {
                     Text(
                         text = displayMonthName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -129,19 +132,95 @@ fun WeekCalendar(
                 }
             }
 
-            // Right Action Control: Share Day Schedule Poster Button
-            FilledTonalIconButton(
-                onClick = {
-                    haptic.click()
-                    onShareDayClick()
-                },
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "Поделиться расписанием дня",
-                    modifier = Modifier.size(18.dp)
+            // Right Action Control: Official M3 Expressive SplitButtonLayout for Share
+            val shareChevronRotation by animateFloatAsState(
+                targetValue = if (showShareMenu) 180f else 0f,
+                animationSpec = tween(durationMillis = 200),
+                label = "share_split_chevron"
+            )
+            Box {
+                SplitButtonLayout(
+                    leadingButton = {
+                        SplitButtonDefaults.TonalLeadingButton(
+                            onClick = {
+                                haptic.click()
+                                onShareDayClick()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize)
+                            )
+                            Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                            Text(
+                                text = "Поделиться",
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    trailingButton = {
+                        SplitButtonDefaults.TonalTrailingButton(
+                            checked = showShareMenu,
+                            onCheckedChange = {
+                                haptic.lightTick()
+                                showShareMenu = it
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Варианты отправки расписания",
+                                modifier = Modifier
+                                    .size(SplitButtonDefaults.TrailingIconSize)
+                                    .graphicsLayer { rotationZ = shareChevronRotation }
+                            )
+                        }
+                    }
                 )
+                DropdownMenu(
+                    expanded = showShareMenu,
+                    onDismissRequest = { showShareMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Постер (текущая тема)") },
+                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                        onClick = {
+                            showShareMenu = false
+                            haptic.click()
+                            if (onShareDayWithStyle != null) onShareDayWithStyle(0) else onShareDayClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Тёмный постер") },
+                        leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
+                        onClick = {
+                            showShareMenu = false
+                            haptic.click()
+                            if (onShareDayWithStyle != null) onShareDayWithStyle(1) else onShareDayClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Светлый постер") },
+                        leadingIcon = { Icon(Icons.Rounded.LightMode, contentDescription = null) },
+                        onClick = {
+                            showShareMenu = false
+                            haptic.click()
+                            if (onShareDayWithStyle != null) onShareDayWithStyle(2) else onShareDayClick()
+                        }
+                    )
+                    if (onShareDayAsText != null) {
+                        DropdownMenuItem(
+                            text = { Text("Отправить текстом") },
+                            leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                            onClick = {
+                                showShareMenu = false
+                                haptic.click()
+                                onShareDayAsText()
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -272,7 +351,7 @@ fun DayItem(
     isSameMonth: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    locale: Locale = Locale("ru"),
+    locale: Locale = Locale.forLanguageTag("ru"),
     isToday: Boolean = remember(date) { date.isEqual(LocalDate.now()) }
 ) {
     val dayName = remember(date, locale) {

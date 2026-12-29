@@ -1,5 +1,6 @@
 package com.mguuschedule.ui.screens
 
+import android.content.ClipData
 import android.content.Context
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -17,9 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +51,7 @@ fun DebugScreen(
     val logs by AppLogger.logs.collectAsState()
     val syncDiagnostics by AppLogger.syncDiagnostics.collectAsState()
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val lastCrash = remember { CrashHandler.getLastCrash(context) }
     var crashReport by remember { mutableStateOf(lastCrash) }
     val scope = rememberCoroutineScope()
@@ -257,7 +258,9 @@ fun DebugScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = {
-                                            clipboardManager.setText(AnnotatedString(crashTrace))
+                                            scope.launch {
+                                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("crash_trace", crashTrace)))
+                                            }
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -411,7 +414,9 @@ fun DebugScreen(
                     ) {
                         IconButton(onClick = {
                             val allLogs = logs.joinToString("\n") { "[${it.time}] ${it.tag} ${it.level}: ${it.message}" }
-                            clipboardManager.setText(AnnotatedString(allLogs))
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("logs", allLogs)))
+                            }
                         }) {
                             Icon(Icons.Rounded.ContentCopy, "Копировать все")
                         }
@@ -444,7 +449,9 @@ fun DebugScreen(
                                     entry = entry,
                                     onCopy = { text ->
                                         haptic.lightTick()
-                                        clipboardManager.setText(AnnotatedString(text))
+                                        scope.launch {
+                                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("log_entry", text)))
+                                        }
                                     }
                                 )
                             }

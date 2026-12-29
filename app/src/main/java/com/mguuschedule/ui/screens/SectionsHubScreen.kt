@@ -32,8 +32,11 @@ import com.mguuschedule.model.SubjectScore
 import com.mguuschedule.model.toLesson
 import com.mguuschedule.repository.LessonAddonSummary
 import com.mguuschedule.repository.LessonMaterialEntity
+import androidx.graphics.shapes.RoundedPolygon
 import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
+import com.mguuschedule.ui.components.ExpressiveShapeBadge
 import com.mguuschedule.ui.components.LocalBottomNavContentPadding
+import com.mguuschedule.ui.theme.ExpressiveShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,7 +52,7 @@ private val ROOM_API_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 /**
  * 1. ГЛАВНЫЙ ХАБ «РАЗДЕЛЫ»
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionsScreen(
     allLessons: List<Lesson>,
@@ -166,9 +169,10 @@ fun SectionsScreen(
                         subtitle = "Дисциплины, даты консультаций, зачётов и экзаменов",
                         badgeText = if (totalSubjectsCount > 0) "$totalSubjectsCount дисц." else "Семестр",
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        iconShape = MaterialShapes.Arch,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(0, 5),
+                        shape = ExpressiveShapes.segmentedItem(0, 5),
                         onClick = onOpenCurriculum
                     )
 
@@ -177,9 +181,10 @@ fun SectionsScreen(
                         subtitle = "Прикрепленные файлы, презентации и ссылки по предметам",
                         badgeText = "$totalMaterialsCount влож.",
                         icon = Icons.Rounded.FolderCopy,
-                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(1, 5),
+                        iconShape = MaterialShapes.Clover4Leaf,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        shape = ExpressiveShapes.segmentedItem(1, 5),
                         onClick = onOpenMaterials
                     )
 
@@ -188,9 +193,10 @@ fun SectionsScreen(
                         subtitle = "Учёт посещённых и пропущенных занятий по предметам",
                         badgeText = "$attendancePercent%",
                         icon = Icons.Rounded.HowToReg,
+                        iconShape = MaterialShapes.Cookie7Sided,
                         iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(2, 5),
+                        shape = ExpressiveShapes.segmentedItem(2, 5),
                         onClick = onOpenAttendance
                     )
 
@@ -199,9 +205,10 @@ fun SectionsScreen(
                         subtitle = "Поиск свободных кабинетов на Сухаревской и Войковской",
                         badgeText = "Кампус",
                         icon = Icons.Rounded.MeetingRoom,
+                        iconShape = MaterialShapes.Gem,
                         iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(3, 5),
+                        shape = ExpressiveShapes.segmentedItem(3, 5),
                         onClick = onOpenFreeRooms
                     )
 
@@ -210,9 +217,10 @@ fun SectionsScreen(
                         subtitle = "Курсы, задания, оценки и веб-портал online.mguu.ru",
                         badgeText = if (isMoodleConnected) "Онлайн" else "Вход",
                         icon = Icons.Rounded.School,
+                        iconShape = MaterialShapes.SoftBurst,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(4, 5),
+                        shape = ExpressiveShapes.segmentedItem(4, 5),
                         onClick = onOpenMoodle
                     )
                 }
@@ -221,15 +229,17 @@ fun SectionsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SectionHubCard(
     title: String,
     subtitle: String,
     badgeText: String,
     icon: ImageVector,
+    iconShape: RoundedPolygon,
     iconContainerColor: Color,
     iconTint: Color,
-    shape: androidx.compose.ui.graphics.Shape = com.mguuschedule.ui.theme.ExpressiveShapes.Card,
+    shape: androidx.compose.ui.graphics.Shape = ExpressiveShapes.Card,
     onClick: () -> Unit
 ) {
     Surface(
@@ -244,26 +254,19 @@ private fun SectionHubCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = iconContainerColor,
-                modifier = Modifier.size(52.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-            }
+            ExpressiveShapeBadge(
+                polygon = iconShape,
+                containerColor = iconContainerColor,
+                contentColor = iconTint,
+                icon = icon,
+                iconSize = 24.dp,
+                modifier = Modifier.size(54.dp)
+            )
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -288,8 +291,7 @@ private fun SectionHubCard(
                 ) {
                     Text(
                         text = badgeText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.primary,
                         softWrap = false,
                         maxLines = 1,
@@ -910,7 +912,7 @@ fun MaterialsHubScreen(
 /**
  * 4. ЭКРАН «ПОСЕЩАЕМОСТЬ» (В единой цветовой гамме Material You без чужеродных цветов)
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AttendanceScreen(
     groupName: String,
@@ -1007,10 +1009,10 @@ fun AttendanceScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Главная сводная карточка в стиле Material You
+            // Главная сводная карточка в стиле Material 3 Expressive
             item {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = ExpressiveShapes.ExtraHeroCard,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -1030,35 +1032,25 @@ fun AttendanceScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "$overallPercent%",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    style = MaterialTheme.typography.displaySmallEmphasized,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.HowToReg,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
+                            ExpressiveShapeBadge(
+                                polygon = MaterialShapes.Cookie7Sided,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                icon = Icons.Rounded.HowToReg,
+                                iconSize = 24.dp,
+                                modifier = Modifier.size(54.dp)
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LinearWavyProgressIndicator(
                             progress = { (overallPercent / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
+                            modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
@@ -1080,13 +1072,12 @@ fun AttendanceScreen(
                                 ) {
                                     Text(
                                         text = "$attendedCount",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
                                         text = "Посещено",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
@@ -1104,13 +1095,12 @@ fun AttendanceScreen(
                                 ) {
                                     Text(
                                         text = "$missedCount",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     Text(
                                         text = "Пропущено",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }

@@ -73,6 +73,8 @@ import com.mguuschedule.model.MoodleFileContent
 import com.mguuschedule.model.MoodleGradeItem
 import com.mguuschedule.model.MoodleModule
 import com.mguuschedule.repository.MoodleRepository
+import com.mguuschedule.ui.components.ExpressiveShapeBadge
+import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.ui.components.PredictiveBackContainer
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.util.rememberHapticFeedback
@@ -429,6 +431,7 @@ fun MoodleScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MoodleAuthScreen(
     isLoggingIn: Boolean,
@@ -483,8 +486,9 @@ private fun MoodleAuthScreen(
             ) {
                 // Hero-карточка СДО МГУУ
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = ExpressiveShapes.ExtraHeroCard,
                     color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -492,25 +496,18 @@ private fun MoodleAuthScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.School,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
+                        ExpressiveShapeBadge(
+                            polygon = MaterialShapes.SoftBurst,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            icon = Icons.Rounded.School,
+                            iconSize = 28.dp,
+                            modifier = Modifier.size(60.dp)
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "СДО МГУУ Правительства Москвы",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -812,6 +809,7 @@ private fun MoodleCoursesTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MoodleCourseCard(
     course: MoodleCourse,
@@ -899,16 +897,13 @@ private fun MoodleCourseCard(
                         )
                         Text(
                             text = "${pct.roundToInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMediumEmphasized,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { clamped },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 }

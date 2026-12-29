@@ -15,6 +15,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,6 +25,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.mguuschedule.ui.components.LocalNavAnimatedVisibilityScope
+import com.mguuschedule.ui.components.LocalSharedTransitionScope
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -481,59 +485,64 @@ fun MainAppScaffold(
         }
 
         val navHostContent: @Composable () -> Unit = {
-            NavHost(
-                navController = navController,
-                startDestination = Screen.Schedule.route,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                enterTransition = {
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                    else AppMotionScheme.detailEnterTransition()
-                },
-                exitTransition = {
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                    else AppMotionScheme.detailBackgroundExitTransition()
-                },
-                popEnterTransition = {
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                    else AppMotionScheme.detailBackgroundPopEnterTransition()
-                },
-                popExitTransition = {
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                    else AppMotionScheme.detailPopExitTransition()
-                },
-                predictivePopEnterTransition = { swipeEdge ->
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabEnterTransition()
-                    else AppMotionScheme.detailPredictivePopEnterTransition(swipeEdge)
-                },
-                predictivePopExitTransition = { swipeEdge ->
-                    val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
-                    if (isTabSwitch) AppMotionScheme.tabExitTransition()
-                    else AppMotionScheme.detailPredictivePopExitTransition(swipeEdge)
-                },
-                sizeTransform = { null }
-            ) {
-                composable(Screen.Schedule.route) {
-                    MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
-                        ScheduleScreen(
-                            viewModel = scheduleViewModel,
-                            groupName = selectedGroup?.name,
-                            unreadNotificationCount = unreadCount,
-                            onNotificationHistoryClick = { navController.navigate("notification_history") },
-                            onSettingsClick = { navController.navigate(Screen.Settings.route) },
-                            onLessonClick = { lesson ->
-                                haptic.click()
-                                navController.navigate("lesson/${lesson.id}")
+            @OptIn(ExperimentalSharedTransitionApi::class)
+            SharedTransitionLayout {
+                CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Screen.Schedule.route,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                        enterTransition = {
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                            else AppMotionScheme.detailEnterTransition()
+                        },
+                        exitTransition = {
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                            else AppMotionScheme.detailBackgroundExitTransition()
+                        },
+                        popEnterTransition = {
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                            else AppMotionScheme.detailBackgroundPopEnterTransition()
+                        },
+                        popExitTransition = {
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                            else AppMotionScheme.detailPopExitTransition()
+                        },
+                        predictivePopEnterTransition = { swipeEdge ->
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabEnterTransition()
+                            else AppMotionScheme.detailPredictivePopEnterTransition(swipeEdge)
+                        },
+                        predictivePopExitTransition = { swipeEdge ->
+                            val isTabSwitch = initialState.destination.route in BottomTabRoutes && targetState.destination.route in BottomTabRoutes
+                            if (isTabSwitch) AppMotionScheme.tabExitTransition()
+                            else AppMotionScheme.detailPredictivePopExitTransition(swipeEdge)
+                        },
+                        sizeTransform = { null }
+                    ) {
+                        composable(Screen.Schedule.route) {
+                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                                MainTabDestinationContainer(isCoveredByDetail = !isMainScreen) {
+                                    ScheduleScreen(
+                                        viewModel = scheduleViewModel,
+                                        groupName = selectedGroup?.name,
+                                        unreadNotificationCount = unreadCount,
+                                        onNotificationHistoryClick = { navController.navigate("notification_history") },
+                                        onSettingsClick = { navController.navigate(Screen.Settings.route) },
+                                        onLessonClick = { lesson ->
+                                            haptic.click()
+                                            navController.navigate("lesson/${lesson.id}")
+                                        }
+                                    )
+                                }
                             }
-                        )
-                    }
-                }
+                        }
                 composable(Screen.Rating.route) {
                     LaunchedEffect(selectedGroup?.id, profileViewModel.selectedZachetka) {
                         selectedGroup?.let { group ->
@@ -652,19 +661,21 @@ fun MainAppScaffold(
                     route = Screen.LessonDetail.route,
                     arguments = listOf(navArgument("lessonId") { type = NavType.StringType })
                 ) { backStackEntry ->
-                    DetailDestinationContainer {
-                        val lessonId = backStackEntry.arguments?.getString("lessonId")
-                        val lesson = remember(lessonId) {
-                            lessonId?.let { scheduleViewModel.getLessonById(it) }
-                        }
-                        LessonDetailScreen(
-                            lesson = lesson,
-                            onBack = { navController.popBackStack() },
-                            onTeacherClick = { teacherName ->
-                                val encodedName = URLEncoder.encode(teacherName, "UTF-8")
-                                navController.navigate("teacher/$encodedName")
+                    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                        DetailDestinationContainer {
+                            val lessonId = backStackEntry.arguments?.getString("lessonId")
+                            val lesson = remember(lessonId) {
+                                lessonId?.let { scheduleViewModel.getLessonById(it) }
                             }
-                        )
+                            LessonDetailScreen(
+                                lesson = lesson,
+                                onBack = { navController.popBackStack() },
+                                onTeacherClick = { teacherName ->
+                                    val encodedName = URLEncoder.encode(teacherName, "UTF-8")
+                                    navController.navigate("teacher/$encodedName")
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -672,15 +683,17 @@ fun MainAppScaffold(
                     route = Screen.TeacherProfile.route,
                     arguments = listOf(navArgument("teacherName") { type = NavType.StringType })
                 ) { backStackEntry ->
-                    DetailDestinationContainer {
-                        val teacherName = backStackEntry.arguments?.getString("teacherName")?.let {
-                            URLDecoder.decode(it, "UTF-8")
-                        } ?: "Неизвестный преподаватель"
+                    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                        DetailDestinationContainer {
+                            val teacherName = backStackEntry.arguments?.getString("teacherName")?.let {
+                                URLDecoder.decode(it, "UTF-8")
+                            } ?: "Неизвестный преподаватель"
 
-                        TeacherProfileScreen(
-                            teacherName = teacherName,
-                            onBack = { navController.popBackStack() }
-                        )
+                            TeacherProfileScreen(
+                                teacherName = teacherName,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                     }
                 }
 
@@ -694,18 +707,22 @@ fun MainAppScaffold(
                 }
 
                 composable(Screen.Search.route) {
-                    DetailDestinationContainer {
-                        SearchOverlay(
-                            onDismiss = { navController.popBackStack() },
-                            allLessons = scheduleViewModel.lessons,
-                            onLessonClick = { lesson ->
-                                navController.navigate("lesson/${lesson.id}")
-                            },
-                            onTeacherClick = { teacherName ->
-                                val encodedName = URLEncoder.encode(teacherName, "UTF-8")
-                                navController.navigate("teacher/$encodedName")
-                            }
-                        )
+                    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                        DetailDestinationContainer {
+                            SearchOverlay(
+                                onDismiss = { navController.popBackStack() },
+                                allLessons = scheduleViewModel.lessons,
+                                onLessonClick = { lesson ->
+                                    navController.navigate("lesson/${lesson.id}")
+                                },
+                                onTeacherClick = { teacherName ->
+                                    val encodedName = URLEncoder.encode(teacherName, "UTF-8")
+                                    navController.navigate("teacher/$encodedName")
+                                }
+                            )
+                        }
+                    }
+                }
                     }
                 }
             }

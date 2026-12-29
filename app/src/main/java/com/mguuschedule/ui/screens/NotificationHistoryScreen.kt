@@ -32,6 +32,7 @@ import com.mguuschedule.repository.AppDatabase
 import com.mguuschedule.repository.NotificationDao
 import com.mguuschedule.repository.NotificationEntity
 import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
+import com.mguuschedule.ui.components.ExpressiveEmptyState
 import com.mguuschedule.util.rememberHapticFeedback
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -94,7 +95,7 @@ class NotificationHistoryViewModelFactory(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NotificationHistoryScreen(
     onBack: () -> Unit
@@ -203,51 +204,15 @@ fun NotificationHistoryScreen(
                             2 -> "Изменений пока нет"
                             else -> "История пока пуста"
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 64.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                shape = RoundedCornerShape(28.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(64.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                Icons.Rounded.NotificationsNone,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(32.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(
-                                        text = emptyMessage,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "Здесь будут появляться изменения расписания и напоминания о занятиях",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
+                        ExpressiveEmptyState(
+                            title = emptyMessage,
+                            subtitle = "Здесь будут появляться изменения расписания и напоминания о занятиях",
+                            polygon = MaterialShapes.Cookie7Sided,
+                            icon = Icons.Rounded.NotificationsNone,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(vertical = 32.dp)
+                        )
                     }
                 } else {
                     groupedNotifications.forEach { (header, items) ->

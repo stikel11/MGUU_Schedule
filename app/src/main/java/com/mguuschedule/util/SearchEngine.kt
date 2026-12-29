@@ -67,7 +67,7 @@ object SearchEngine {
         val normType: String
     )
 
-    private val localeRu = Locale("ru")
+    private val localeRu = Locale.forLanguageTag("ru")
     private val gson = Gson()
     private val SUBJECTS_LIST_TYPE = object : TypeToken<List<SubjectScore>>() {}.type
     private val PERIODS_LIST_TYPE = object : TypeToken<List<AcademicPeriod>>() {}.type
