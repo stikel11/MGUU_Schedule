@@ -13,12 +13,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,15 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mguuschedule.model.EducationLevel
 import com.mguuschedule.model.Group
-import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
+import com.mguuschedule.ui.components.CollapsibleScreenTitle
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
+import com.mguuschedule.ui.components.StatusBarBlurOverlay
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +48,6 @@ private fun getItemShape(index: Int, total: Int): Shape = ExpressiveShapes.segme
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     scheduleViewModel: ScheduleViewModel,
-    onBack: () -> Unit = {},
     onNavigateToDebug: () -> Unit = {},
     onOpenFeatureTour: () -> Unit = {}
 ) {
@@ -108,45 +104,11 @@ fun ProfileScreen(
     var showZachetkaSheet by remember { mutableStateOf(false) }
     var showReminderTimeSheet by remember { mutableStateOf(false) }
     var showClearScheduleDialog by remember { mutableStateOf(false) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            topBar = {
-                MediumFlexibleTopAppBar(
-                    title = {
-                        Text(
-                            text = "Настройки",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    subtitle = {
-                        Text(
-                            text = selectedGroup?.name ?: "Профиль не выбран",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = {
-                            haptic.lightTick()
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    scrollBehavior = scrollBehavior
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
@@ -174,13 +136,15 @@ fun ProfileScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(innerPadding),
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 100.dp,
                     start = 16.dp,
                     end = 16.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item(key = "settings_title", contentType = "title") {
+                    CollapsibleScreenTitle(title = "Настройки")
+                }
 
                 // Секция 1: Профиль студента
                 item(key = "section_profile", contentType = "section") {
@@ -518,6 +482,8 @@ fun ProfileScreen(
                 }
             }
         }
+
+        StatusBarBlurOverlay()
 
         if (showThemeSheet) {
             ThemeSelectionSheet(
@@ -1155,7 +1121,7 @@ fun ShareStyleSelectionSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupSelectionSheet(
     uiState: GroupsUiState,
@@ -1191,14 +1157,52 @@ fun GroupSelectionSheet(
             }
 
             val levels = listOf(EducationLevel.BACHELOR, EducationLevel.MASTER)
-            ExpressiveConnectedSingleChoiceGroup(
-                options = listOf("Бакалавриат", "Магистратура"),
-                selectedIndex = if (selectedLevelTab == EducationLevel.BACHELOR) 0 else 1,
-                onOptionSelected = { index ->
-                    selectedLevelTab = levels[index]
-                },
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
+            val levelLabels = listOf("Бакалавриат", "Магистратура")
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    levels.forEachIndexed { index, level ->
+                        val isSelected = selectedLevelTab == level
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "profile_level_bg"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "profile_level_text"
+                        )
+                        Surface(
+                            onClick = {
+                                haptic.selection()
+                                selectedLevelTab = level
+                            },
+                            shape = CircleShape,
+                            color = bgColor,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = levelLabels[index],
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = searchQuery,
@@ -1287,49 +1291,52 @@ fun GroupSelectionSheet(
                                     }
 
                                     if (isExpanded) {
-                                        itemsIndexed(
+                                        items(
                                             items = groups,
-                                            key = { _, group -> group.id },
-                                            contentType = { _, _ -> "group" }
-                                        ) { index, group ->
+                                            key = { it.id },
+                                            contentType = { "group" }
+                                        ) { group ->
                                             val isSelected = selectedGroup?.id == group.id
-                                            SegmentedListItem(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    haptic.success()
-                                                    onGroupSelected(group)
-                                                },
-                                                shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
-                                                colors = ListItemDefaults.segmentedColors(
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                                                ),
-                                                leadingContent = {
-                                                    Icon(
-                                                        Icons.Rounded.Group,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(24.dp),
-                                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-                                                    )
-                                                },
-                                                trailingContent = {
-                                                    if (isSelected) {
-                                                        Icon(
-                                                            Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            Card(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        haptic.success()
+                                                        onGroupSelected(group)
+                                                    },
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(
+                                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+                                                )
+                                            ) {
+                                                ListItem(
+                                                    headlineContent = {
+                                                        Text(
+                                                            group.name,
+                                                            style = MaterialTheme.typography.bodyLarge,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                                         )
-                                                    }
-                                                },
-                                                content = {
-                                                    Text(
-                                                        group.name,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                    )
-                                                },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
+                                                    },
+                                                    leadingContent = {
+                                                        Icon(
+                                                            Icons.Rounded.Group,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(24.dp),
+                                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                                        )
+                                                    },
+                                                    trailingContent = {
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                            )
+                                                        }
+                                                    },
+                                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                                                )
+                                            }
                                         }
                                     }
                                 }

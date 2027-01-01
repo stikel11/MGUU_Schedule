@@ -16,9 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,14 +35,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mguuschedule.model.ControlPoint
 import com.mguuschedule.model.Lesson
-import com.mguuschedule.ui.components.ExpressiveEmptyState
+import com.mguuschedule.ui.components.CollapsibleScreenTitle
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
-import com.mguuschedule.ui.components.ExpressiveShapeBadge
-import com.mguuschedule.ui.components.LocalBottomNavContentPadding
 import com.mguuschedule.ui.components.LocalNavAnimatedVisibilityScope
 import com.mguuschedule.ui.components.LocalSharedTransitionScope
+import com.mguuschedule.ui.components.PhotosStyleRefreshContainer
+import com.mguuschedule.ui.components.StatusBarBlurOverlay
 import com.mguuschedule.ui.components.WeekCalendar
-import com.mguuschedule.ui.components.lessonTypeBadgeColors
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.ui.theme.LocalIsDarkTheme
@@ -64,7 +60,7 @@ private val SCHEDULE_SUBTITLE_DATE_FORMATTER = DateTimeFormatter.ofPattern("d MM
 
 enum class LessonStatus { PAST, CURRENT, UPCOMING }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleScreen(
     viewModel: ScheduleViewModel,
@@ -84,26 +80,19 @@ fun ScheduleScreen(
     val haptic = rememberHapticFeedback()
     val context = LocalContext.current
     val isDarkTheme = LocalIsDarkTheme.current
-    val bottomNavPadding = LocalBottomNavContentPadding.current
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val pullToRefreshState = rememberPullToRefreshState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    var wasRefreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(isRefreshing) {
-        if (isRefreshing) {
-            wasRefreshing = true
-        } else if (wasRefreshing) {
-            wasRefreshing = false
-            val msg = viewModel.refreshStatusText
-            if (msg.isNotBlank()) {
-                snackbarHostState.showSnackbar(
-                    message = msg,
-                    duration = SnackbarDuration.Short
-                )
+    val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    var defaultShareStyle by remember(appPrefs) { mutableIntStateOf(appPrefs.getInt("share_card_style", 0)) }
+    DisposableEffect(appPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "share_card_style") {
+                defaultShareStyle = prefs.getInt("share_card_style", 0)
             }
         }
+        appPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { appPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     val currentDateTimeState = produceState(LocalDate.now() to LocalTime.now()) {
@@ -124,261 +113,196 @@ fun ScheduleScreen(
         }
     }
 
-    val scheduleSubtitle = remember(selectedDate, currentDate, groupName) {
-        val dateLabel = selectedDate.format(SCHEDULE_SUBTITLE_DATE_FORMATTER)
-        val dayPrefix = if (selectedDate.isEqual(currentDate)) "Сегодня, $dateLabel" else dateLabel
-        if (!groupName.isNullOrBlank()) "$dayPrefix • $groupName" else dayPrefix
-    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = Color.Transparent
+        ) { innerPadding ->
+            PhotosStyleRefreshContainer(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    haptic.gestureThreshold()
+                    viewModel.refreshSchedule()
+                },
+                statusText = viewModel.refreshStatusText,
+                isError = viewModel.refreshIsError,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        bottom = innerPadding.calculateBottomPadding() + 100.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Item 0: Uniform CollapsibleScreenTitle ("Расписание")
+                    item(key = "schedule_title", contentType = "title") {
+                        CollapsibleScreenTitle(
+                            title = "Расписание",
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            MediumFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = "Расписание",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                subtitle = {
-                    Text(
-                        text = scheduleSubtitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                actions = {
-                    IconButton(onClick = {
-                        haptic.lightTick()
-                        onNotificationHistoryClick()
-                    }) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationCount > 0) {
-                                    Badge()
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (unreadNotificationCount > 0) {
-                                    Icons.Rounded.NotificationsActive
-                                } else {
-                                    Icons.Rounded.NotificationsNone
-                                },
-                                contentDescription = "История уведомлений"
+                    // Item 1: WeekCalendar
+                    item(key = "week_calendar", contentType = "calendar") {
+                        val sharePosterWithStyle: (Int) -> Unit = { style ->
+                            ScheduleImageRenderer.shareDaySchedule(
+                                context = context,
+                                date = selectedDate,
+                                lessons = viewModel.lessonsForSelectedDay.value,
+                                isDarkTheme = isDarkTheme,
+                                shareStyle = style
                             )
                         }
-                    }
-                    IconButton(onClick = {
-                        haptic.lightTick()
-                        onSettingsClick()
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Настройки"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomNavPadding)
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = {
-                haptic.gestureThreshold()
-                viewModel.refreshSchedule()
-            },
-            state = pullToRefreshState,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullToRefreshState,
-                    isRefreshing = isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = 4.dp,
-                    bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 20.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Item 0: WeekCalendar
-                item(key = "week_calendar", contentType = "calendar") {
-                    val sharePosterWithStyle: (Int) -> Unit = { style ->
-                        ScheduleImageRenderer.shareDaySchedule(
-                            context = context,
-                            date = selectedDate,
-                            lessons = viewModel.lessonsForSelectedDay.value,
-                            isDarkTheme = isDarkTheme,
-                            shareStyle = style
-                        )
-                    }
-                    val shareDayAsText: () -> Unit = {
-                        val dayLessons = viewModel.lessonsForSelectedDay.value
-                        val headerDate = selectedDate.format(SCHEDULE_SUBTITLE_DATE_FORMATTER)
-                        val groupSuffix = groupName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                        val body = if (dayLessons.isEmpty()) {
-                            "Расписание на $headerDate$groupSuffix:\nПар нет — выходной!"
-                        } else {
-                            buildString {
-                                appendLine("Расписание на $headerDate$groupSuffix:")
-                                dayLessons.forEachIndexed { idx, l ->
-                                    val room = com.mguuschedule.util.formatRoomBadge(l.room, compact = true)
-                                    val teacherPart = l.teacher.takeIf { it.isNotBlank() && it != "—" }?.let { " • $it" }.orEmpty()
-                                    append("${idx + 1}. ${l.startTime}–${l.endTime} ${l.title} (${l.type}, $room)$teacherPart")
-                                    if (idx != dayLessons.lastIndex) appendLine()
-                                }
-                            }
-                        }
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, body)
-                        }
-                        val chooser = Intent.createChooser(sendIntent, "Поделиться расписанием текстом").apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(chooser)
-                    }
-                    WeekCalendar(
-                        selectedDate = selectedDate,
-                        onDateSelected = { viewModel.onDateSelected(it) },
-                        onShareDayClick = {
-                            val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                            val shareStyle = appPrefs.getInt("share_card_style", 0)
-                            sharePosterWithStyle(shareStyle)
-                        },
-                        onShareDayWithStyle = sharePosterWithStyle,
-                        onShareDayAsText = shareDayAsText
-                    )
-                }
-
-                // Item 1: Offline banner if offline
-                if (!isOnline) {
-                    item(key = "offline_banner", contentType = "banner") {
-                        OfflineBanner()
-                    }
-                }
-
-                // Item 2: Schedule lessons or loading/error/empty states wrapped in AnimatedContent
-                item(key = "schedule_content", contentType = "day_content") {
-                    val daySnapshot = remember(selectedDate, lessons) {
-                        selectedDate to lessons
-                    }
-                    AnimatedContent(
-                        targetState = daySnapshot,
-                        contentKey = { it.first },
-                        transitionSpec = {
-                            val isForward = targetState.first.isAfter(initialState.first)
-                            val slideDir = if (isForward) 1 else -1
-                            (slideInHorizontally(
-                                animationSpec = AppMotionScheme.defaultSpatialSpec(),
-                                initialOffsetX = { fullWidth -> slideDir * (fullWidth / 5) }
-                            ) + fadeIn(animationSpec = AppMotionScheme.fastEffectsSpec()))
-                                .togetherWith(
-                                    slideOutHorizontally(
-                                        animationSpec = AppMotionScheme.fastSpatialSpec(),
-                                        targetOffsetX = { fullWidth -> -slideDir * (fullWidth / 5) }
-                                    ) + fadeOut(animationSpec = AppMotionScheme.fastEffectsSpec())
-                                )
-                                .using(SizeTransform(clip = false))
-                        },
-                        label = "day_spatial_transition"
-                    ) { (_, lessonsForTargetDate) ->
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (uiState is ScheduleUiState.Loading && !isRefreshing) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 60.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ExpressiveLoadingIndicator(
-                                        modifier = Modifier.size(48.dp),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            } else if (uiState is ScheduleUiState.Error && lessonsForTargetDate.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 40.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.padding(24.dp)
-                                    ) {
-                                        Text(
-                                            text = "Ошибка загрузки",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = uiState.message,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Button(
-                                            onClick = {
-                                                haptic.click()
-                                                viewModel.refreshSchedule()
-                                            },
-                                            shape = CircleShape,
-                                            modifier = Modifier.padding(top = 16.dp)
-                                        ) {
-                                            Text("Повторить", fontWeight = FontWeight.Bold)
-                                        }
+                        val shareDayAsText: () -> Unit = {
+                            val dayLessons = viewModel.lessonsForSelectedDay.value
+                            val headerDate = selectedDate.format(SCHEDULE_SUBTITLE_DATE_FORMATTER)
+                            val groupSuffix = groupName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                            val body = if (dayLessons.isEmpty()) {
+                                "Расписание на $headerDate$groupSuffix:\nПар нет — выходной!"
+                            } else {
+                                buildString {
+                                    appendLine("Расписание на $headerDate$groupSuffix:")
+                                    dayLessons.forEachIndexed { idx, l ->
+                                        val room = com.mguuschedule.util.formatRoomBadge(l.room, compact = true)
+                                        val teacherPart = l.teacher.takeIf { it.isNotBlank() && it != "—" }?.let { " • $it" }.orEmpty()
+                                        append("${idx + 1}. ${l.startTime}–${l.endTime} ${l.title} (${l.type}, $room)$teacherPart")
+                                        if (idx != dayLessons.lastIndex) appendLine()
                                     }
                                 }
-                            } else if (lessonsForTargetDate.isEmpty()) {
-                                EmptySchedule()
-                            } else {
-                                lessonsForTargetDate.forEachIndexed { index, lesson ->
-                                    val linkedCps = lessonControlPointsMap[lesson.lessonKey]
-                                        ?: lessonControlPointsMap[lesson.legacyLessonKey]
-                                        ?: emptyList()
-                                    val summary = addonsMap[lesson.lessonKey]
-                                        ?: addonsMap[lesson.legacyLessonKey]
-                                    val hasAddon = activeAddonLessonKeys.contains(lesson.lessonKey) ||
-                                        activeAddonLessonKeys.contains(lesson.legacyLessonKey)
-                                    LessonItemWithBreak(
-                                        lesson = lesson,
-                                        nextLesson = lessonsForTargetDate.getOrNull(index + 1),
-                                        currentTimeProvider = { currentDateTimeState.value.second },
-                                        currentDate = currentDate,
-                                        hasAddon = hasAddon,
-                                        addonSummary = summary,
-                                        controlPoints = linkedCps,
-                                        onClick = { onLessonClick(lesson) },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
+                            }
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, body)
+                            }
+                            val chooser = Intent.createChooser(sendIntent, "Поделиться расписанием текстом").apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(chooser)
+                        }
+                        WeekCalendar(
+                            selectedDate = selectedDate,
+                            onDateSelected = { viewModel.onDateSelected(it) },
+                            unreadNotificationCount = unreadNotificationCount,
+                            onNotificationHistoryClick = onNotificationHistoryClick,
+                            onSettingsClick = onSettingsClick,
+                            defaultShareStyle = defaultShareStyle,
+                            onShareDayClick = { sharePosterWithStyle(defaultShareStyle) },
+                            onShareDayWithStyle = sharePosterWithStyle,
+                            onShareDayAsText = shareDayAsText
+                        )
+                    }
+
+                    // Item 2: Offline banner if offline
+                    if (!isOnline) {
+                        item(key = "offline_banner", contentType = "banner") {
+                            OfflineBanner()
+                        }
+                    }
+
+                    // Items 3..N: Schedule lessons or loading/error/empty states wrapped in AnimatedContent
+                    item(key = "schedule_content", contentType = "day_content") {
+                        val daySnapshot = remember(selectedDate, lessons) {
+                            selectedDate to lessons
+                        }
+                        AnimatedContent(
+                            targetState = daySnapshot,
+                            contentKey = { it.first },
+                            transitionSpec = {
+                                val isForward = targetState.first.isAfter(initialState.first)
+                                val slideDir = if (isForward) 1 else -1
+                                (slideInHorizontally(
+                                    animationSpec = AppMotionScheme.defaultSpatialSpec(),
+                                    initialOffsetX = { fullWidth -> slideDir * (fullWidth / 5) }
+                                ) + fadeIn(animationSpec = AppMotionScheme.fastEffectsSpec()))
+                                    .togetherWith(
+                                        slideOutHorizontally(
+                                            animationSpec = AppMotionScheme.fastSpatialSpec(),
+                                            targetOffsetX = { fullWidth -> -slideDir * (fullWidth / 5) }
+                                        ) + fadeOut(animationSpec = AppMotionScheme.fastEffectsSpec())
                                     )
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "day_spatial_transition"
+                        ) { (_, lessonsForTargetDate) ->
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (uiState is ScheduleUiState.Loading && !isRefreshing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 60.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ExpressiveLoadingIndicator(
+                                            modifier = Modifier.size(36.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else if (uiState is ScheduleUiState.Error && lessonsForTargetDate.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 40.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(24.dp)
+                                        ) {
+                                            Text(
+                                                text = "Ошибка загрузки",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = uiState.message,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    haptic.click()
+                                                    viewModel.refreshSchedule()
+                                                },
+                                                shape = CircleShape,
+                                                modifier = Modifier.padding(top = 16.dp)
+                                            ) {
+                                                Text("Повторить", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                } else if (lessonsForTargetDate.isEmpty()) {
+                                    EmptySchedule()
+                                } else {
+                                    lessonsForTargetDate.forEachIndexed { index, lesson ->
+                                        val linkedCps = lessonControlPointsMap[lesson.lessonKey]
+                                            ?: lessonControlPointsMap[lesson.legacyLessonKey]
+                                            ?: emptyList()
+                                        val summary = addonsMap[lesson.lessonKey]
+                                            ?: addonsMap[lesson.legacyLessonKey]
+                                        val hasAddon = activeAddonLessonKeys.contains(lesson.lessonKey) ||
+                                            activeAddonLessonKeys.contains(lesson.legacyLessonKey)
+                                        LessonItemWithBreak(
+                                            lesson = lesson,
+                                            nextLesson = lessonsForTargetDate.getOrNull(index + 1),
+                                            currentTimeProvider = { currentDateTimeState.value.second },
+                                            currentDate = currentDate,
+                                            hasAddon = hasAddon,
+                                            addonSummary = summary,
+                                            controlPoints = linkedCps,
+                                            onClick = { onLessonClick(lesson) },
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -386,6 +310,9 @@ fun ScheduleScreen(
                 }
             }
         }
+
+        // Переиспользуемая полоса градиента в зоне статус-бара
+        StatusBarBlurOverlay()
     }
 }
 
@@ -420,18 +347,42 @@ fun OfflineBanner() {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptySchedule() {
-    ExpressiveEmptyState(
-        title = "Пар нет",
-        subtitle = "Можно отдыхать и набираться сил",
-        polygon = MaterialShapes.Sunny,
-        emoji = "🎉",
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.padding(vertical = 44.dp)
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 60.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.size(72.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(text = "🎉", style = MaterialTheme.typography.headlineMedium)
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Пар нет",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Можно отдыхать и набираться сил",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
@@ -489,7 +440,8 @@ fun LessonItemWithBreak(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Перерыв $breakDuration мин",
-                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -504,7 +456,7 @@ fun calculateSafeBreakMinutes(endTime: LocalTime, startTime: LocalTime): Int? = 
     if (diff in 1..120) diff else null
 }.getOrNull()
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun LessonRow(
     lesson: Lesson,
@@ -529,12 +481,11 @@ fun LessonRow(
     val endTimeStr = remember(lesson.endTime) { lesson.endTime.toString() }
     val typeName = remember(lesson.type) { lesson.type.lowercase().replaceFirstChar { it.uppercase() } }
     val roomFormatted = remember(lesson.room) { com.mguuschedule.util.formatRoomBadge(lesson.room, compact = true) }
-    val typeBadgeColors = lessonTypeBadgeColors(lesson.type, isCurrent = status == LessonStatus.CURRENT)
 
-    val containerColor = when (status) {
-        LessonStatus.CURRENT -> MaterialTheme.colorScheme.primaryContainer
-        LessonStatus.PAST -> MaterialTheme.colorScheme.surfaceContainerLow
-        LessonStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceContainer
+    val containerColor = if (status == LessonStatus.CURRENT) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
     }
     
     val contentColor = if (status == LessonStatus.CURRENT) {
@@ -543,11 +494,7 @@ fun LessonRow(
         MaterialTheme.colorScheme.onSurface
     }
 
-    val cardShape = if (status == LessonStatus.CURRENT) {
-        ExpressiveShapes.ExtraHeroCard
-    } else {
-        ExpressiveShapes.Card
-    }
+    val cardShape = ExpressiveShapes.Card
 
     val sharedTransitionScope = LocalSharedTransitionScope.current
     val animatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
@@ -556,7 +503,9 @@ fun LessonRow(
             Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "lesson-card-${lesson.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> AppMotionScheme.defaultSpatialSpec() }
+                boundsTransform = { _, _ -> AppMotionScheme.defaultSpatialSpec() },
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
+                clipInOverlayDuringTransition = OverlayClip(cardShape)
             )
         }
     } else {
@@ -582,11 +531,8 @@ fun LessonRow(
         ) {
             Text(
                 text = startTimeStr, 
-                style = if (status == LessonStatus.CURRENT) {
-                    MaterialTheme.typography.titleLargeEmphasized
-                } else {
-                    MaterialTheme.typography.titleMediumEmphasized
-                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = if (status == LessonStatus.CURRENT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -625,35 +571,44 @@ fun LessonRow(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        ExpressiveShapeBadge(
-                            polygon = MaterialShapes.Sunny,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            icon = Icons.Rounded.PlayArrow,
-                            iconSize = 13.dp,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(3.dp)
+                                    .size(12.dp),
+                                tint = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Идет сейчас • Осталось $remaining мин",
-                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     
-                    LinearWavyProgressIndicator(
+                    LinearProgressIndicator(
                         progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.24f)
+                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f)
                     )
                     
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                // Top Badges Row: Type (Semantic Role), Control Point (Tertiary)
+                // Top Badges Row: Type (Secondary), Control Point (Tertiary)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -665,14 +620,23 @@ fun LessonRow(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = typeBadgeColors.container,
+                            color = if (status == LessonStatus.CURRENT) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
                             modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Text(
                                 text = typeName,
-                                style = MaterialTheme.typography.labelMediumEmphasized,
-                                color = typeBadgeColors.content,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (status == LessonStatus.CURRENT) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -688,7 +652,8 @@ fun LessonRow(
                             ) {
                                 Text(
                                     text = "КТ",
-                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
@@ -704,9 +669,10 @@ fun LessonRow(
                         ) {
                             Text(
                                 text = "Завершилась",
-                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -717,11 +683,9 @@ fun LessonRow(
                 // Subject Title
                 Text(
                     text = lesson.title, 
-                    style = if (status == LessonStatus.CURRENT) {
-                        MaterialTheme.typography.titleLargeEmphasized
-                    } else {
-                        MaterialTheme.typography.titleMediumEmphasized
-                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
                     color = contentColor,
                     lineHeight = 23.sp
                 )
@@ -775,7 +739,8 @@ fun LessonRow(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = roomFormatted, 
-                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (status == LessonStatus.CURRENT) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {

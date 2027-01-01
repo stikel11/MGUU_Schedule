@@ -1,6 +1,7 @@
 package com.mguuschedule.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,10 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.mguuschedule.repository.LessonTaskEntity
-import com.mguuschedule.ui.components.ExpressiveEmptyState
 import com.mguuschedule.util.rememberHapticFeedback
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodoScreen(
     scheduleViewModel: ScheduleViewModel,
@@ -128,15 +128,53 @@ fun TodoScreen(
                 }
             }
 
-            // Connected toggle button group
-            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
-                options = listOf("Активные ($activeCount)", "Завершенные ($completedCount)"),
-                selectedIndex = if (filterCompleted) 1 else 0,
-                onOptionSelected = { index ->
-                    filterCompleted = index == 1
-                },
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
+            // Переключатель фильтров (Активные / Завершенные)
+            val todoTabs = listOf("Активные ($activeCount)", "Завершенные ($completedCount)")
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    todoTabs.forEachIndexed { index, label ->
+                        val isSelected = if (filterCompleted) index == 1 else index == 0
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "todo_tab_bg"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "todo_tab_text"
+                        )
+                        Surface(
+                            onClick = {
+                                haptic.selection()
+                                filterCompleted = index == 1
+                            },
+                            shape = CircleShape,
+                            color = bgColor,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (filteredTasks.isEmpty()) {
                 Box(
@@ -145,13 +183,10 @@ fun TodoScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    ExpressiveEmptyState(
-                        title = if (filterCompleted) "Завершенных задач нет" else "Нет активных задач",
-                        subtitle = if (filterCompleted) "Выполненные задачи появятся здесь" else "Добавьте задачу выше, чтобы ничего не забыть",
-                        polygon = if (filterCompleted) MaterialShapes.Sunny else MaterialShapes.Clover4Leaf,
-                        icon = if (filterCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
-                        containerColor = if (filterCompleted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = if (filterCompleted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                    Text(
+                        text = if (filterCompleted) "Завершенных задач нет" else "Нет активных задач",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {

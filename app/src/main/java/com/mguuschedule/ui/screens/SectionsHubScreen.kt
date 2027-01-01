@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,11 +31,6 @@ import com.mguuschedule.model.SubjectScore
 import com.mguuschedule.model.toLesson
 import com.mguuschedule.repository.LessonAddonSummary
 import com.mguuschedule.repository.LessonMaterialEntity
-import androidx.graphics.shapes.RoundedPolygon
-import com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup
-import com.mguuschedule.ui.components.ExpressiveShapeBadge
-import com.mguuschedule.ui.components.LocalBottomNavContentPadding
-import com.mguuschedule.ui.theme.ExpressiveShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,7 +46,7 @@ private val ROOM_API_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 /**
  * 1. ГЛАВНЫЙ ХАБ «РАЗДЕЛЫ»
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SectionsScreen(
     allLessons: List<Lesson>,
@@ -109,58 +103,54 @@ fun SectionsScreen(
         }
     }
 
-    val bottomNavPadding = LocalBottomNavContentPadding.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            MediumFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = "Разделы",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                subtitle = {
-                    Text(
-                        text = "Сервисы и инструменты МГУУ",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Настройки"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.statusBars
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding()),
+                .padding(innerPadding),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 4.dp,
-                bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 20.dp
+                bottom = 120.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Единый заголовок экрана (выровнен по вертикали с CollapsibleScreenTitle в Расписании и Рейтинге) + кнопка Настроек
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Разделы",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Surface(
+                        onClick = onOpenSettings,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Настройки",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -169,10 +159,9 @@ fun SectionsScreen(
                         subtitle = "Дисциплины, даты консультаций, зачётов и экзаменов",
                         badgeText = if (totalSubjectsCount > 0) "$totalSubjectsCount дисц." else "Семестр",
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        iconShape = MaterialShapes.Arch,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = ExpressiveShapes.segmentedItem(0, 5),
+                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(0, 5),
                         onClick = onOpenCurriculum
                     )
 
@@ -181,10 +170,9 @@ fun SectionsScreen(
                         subtitle = "Прикрепленные файлы, презентации и ссылки по предметам",
                         badgeText = "$totalMaterialsCount влож.",
                         icon = Icons.Rounded.FolderCopy,
-                        iconShape = MaterialShapes.Clover4Leaf,
-                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        shape = ExpressiveShapes.segmentedItem(1, 5),
+                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(1, 5),
                         onClick = onOpenMaterials
                     )
 
@@ -193,10 +181,9 @@ fun SectionsScreen(
                         subtitle = "Учёт посещённых и пропущенных занятий по предметам",
                         badgeText = "$attendancePercent%",
                         icon = Icons.Rounded.HowToReg,
-                        iconShape = MaterialShapes.Cookie7Sided,
                         iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = ExpressiveShapes.segmentedItem(2, 5),
+                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(2, 5),
                         onClick = onOpenAttendance
                     )
 
@@ -205,10 +192,9 @@ fun SectionsScreen(
                         subtitle = "Поиск свободных кабинетов на Сухаревской и Войковской",
                         badgeText = "Кампус",
                         icon = Icons.Rounded.MeetingRoom,
-                        iconShape = MaterialShapes.Gem,
                         iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        shape = ExpressiveShapes.segmentedItem(3, 5),
+                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(3, 5),
                         onClick = onOpenFreeRooms
                     )
 
@@ -217,10 +203,9 @@ fun SectionsScreen(
                         subtitle = "Курсы, задания, оценки и веб-портал online.mguu.ru",
                         badgeText = if (isMoodleConnected) "Онлайн" else "Вход",
                         icon = Icons.Rounded.School,
-                        iconShape = MaterialShapes.SoftBurst,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = ExpressiveShapes.segmentedItem(4, 5),
+                        shape = com.mguuschedule.ui.theme.ExpressiveShapes.segmentedItem(4, 5),
                         onClick = onOpenMoodle
                     )
                 }
@@ -229,17 +214,15 @@ fun SectionsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SectionHubCard(
     title: String,
     subtitle: String,
     badgeText: String,
     icon: ImageVector,
-    iconShape: RoundedPolygon,
     iconContainerColor: Color,
     iconTint: Color,
-    shape: androidx.compose.ui.graphics.Shape = ExpressiveShapes.Card,
+    shape: androidx.compose.ui.graphics.Shape = com.mguuschedule.ui.theme.ExpressiveShapes.Card,
     onClick: () -> Unit
 ) {
     Surface(
@@ -254,19 +237,26 @@ private fun SectionHubCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            ExpressiveShapeBadge(
-                polygon = iconShape,
-                containerColor = iconContainerColor,
-                contentColor = iconTint,
-                icon = icon,
-                iconSize = 24.dp,
-                modifier = Modifier.size(54.dp)
-            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = iconContainerColor,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
+            }
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -291,7 +281,8 @@ private fun SectionHubCard(
                 ) {
                     Text(
                         text = badgeText,
-                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         softWrap = false,
                         maxLines = 1,
@@ -312,37 +303,42 @@ private fun SectionHubCard(
 /**
  * Единая шапка вложенных экранов (как в «Информации о паре» — без подзаголовков!)
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnifiedDetailTopBar(
     title: String,
     onBack: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior? = null,
-    actions: @Composable RowScope.() -> Unit = {}
+    trailingContent: @Composable (() -> Unit)? = null
 ) {
-    TopAppBar(
-        title = {
-            Text(
-                text = title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        navigationIcon = {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Назад"
+                    contentDescription = "Назад",
+                    tint = MaterialTheme.colorScheme.onBackground
                 )
             }
-        },
-        actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        scrollBehavior = scrollBehavior
-    )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        trailingContent?.invoke()
+    }
 }
 
 /**
@@ -357,7 +353,6 @@ private data class CurriculumDisciplineItem(
     val totalLessonsCount: Int
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CurriculumScreen(
     allLessons: List<Lesson>,
@@ -439,19 +434,7 @@ fun CurriculumScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            UnifiedDetailTopBar(
-                title = "Учебный план",
-                onBack = onBack,
-                scrollBehavior = scrollBehavior
-            )
-        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
@@ -462,6 +445,13 @@ fun CurriculumScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                UnifiedDetailTopBar(
+                    title = "Учебный план",
+                    onBack = onBack
+                )
+            }
+
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -645,7 +635,6 @@ private data class SubjectMaterialItem(
     val material: LessonMaterialEntity
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MaterialsHubScreen(
     allLessons: List<Lesson>,
@@ -696,27 +685,7 @@ fun MaterialsHubScreen(
         sortedItems.groupBy { it.subjectTitle }
     }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            UnifiedDetailTopBar(
-                title = "Материалы",
-                onBack = onBack,
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    IconButton(onClick = { sortNewestFirst = !sortNewestFirst }) {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapVert,
-                            contentDescription = if (sortNewestFirst) "Сначала новые" else "Сначала старые"
-                        )
-                    }
-                }
-            )
-        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
@@ -727,6 +696,41 @@ fun MaterialsHubScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                UnifiedDetailTopBar(
+                    title = "Материалы",
+                    onBack = onBack,
+                    trailingContent = {
+                        Surface(
+                            onClick = { sortNewestFirst = !sortNewestFirst },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapVert,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (sortNewestFirst) "Сначала новые" else "Сначала старые",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -912,7 +916,7 @@ fun MaterialsHubScreen(
 /**
  * 4. ЭКРАН «ПОСЕЩАЕМОСТЬ» (В единой цветовой гамме Material You без чужеродных цветов)
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttendanceScreen(
     groupName: String,
@@ -976,29 +980,7 @@ fun AttendanceScreen(
             .sortedBy { it.first }
     }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            UnifiedDetailTopBar(
-                title = "Посещаемость",
-                onBack = onBack,
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (groupName.isNotBlank()) {
-                        Text(
-                            text = "Группа $groupName",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
-                    }
-                }
-            )
-        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
@@ -1009,10 +991,27 @@ fun AttendanceScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Главная сводная карточка в стиле Material 3 Expressive
+            item {
+                UnifiedDetailTopBar(
+                    title = "Посещаемость",
+                    onBack = onBack,
+                    trailingContent = {
+                        if (groupName.isNotBlank()) {
+                            Text(
+                                text = "Группа $groupName",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
+                    }
+                )
+            }
+
+            // Главная сводная карточка в стиле Material You
             item {
                 Surface(
-                    shape = ExpressiveShapes.ExtraHeroCard,
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -1032,25 +1031,35 @@ fun AttendanceScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "$overallPercent%",
-                                    style = MaterialTheme.typography.displaySmallEmphasized,
+                                    style = MaterialTheme.typography.displaySmall,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
-                            ExpressiveShapeBadge(
-                                polygon = MaterialShapes.Cookie7Sided,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                icon = Icons.Rounded.HowToReg,
-                                iconSize = 24.dp,
-                                modifier = Modifier.size(54.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.HowToReg,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-                        LinearWavyProgressIndicator(
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearProgressIndicator(
                             progress = { (overallPercent / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape),
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
@@ -1072,12 +1081,13 @@ fun AttendanceScreen(
                                 ) {
                                     Text(
                                         text = "$attendedCount",
-                                        style = MaterialTheme.typography.titleLargeEmphasized,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
                                         text = "Посещено",
-                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
@@ -1095,12 +1105,13 @@ fun AttendanceScreen(
                                 ) {
                                     Text(
                                         text = "$missedCount",
-                                        style = MaterialTheme.typography.titleLargeEmphasized,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     Text(
                                         text = "Пропущено",
-                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
@@ -1165,25 +1176,32 @@ fun AttendanceScreen(
                 )
             }
 
-            // Официальная M3 Expressive ButtonGroup с переполнением в меню
+            // Чипы фильтрации в стиле капсул приложения
             item {
                 val filters = listOf("Все", "С пропусками", "Лекции", "Практики")
-                ButtonGroup(
-                    overflowIndicator = { menuState ->
-                        ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     filters.forEachIndexed { index, label ->
-                        toggleableItem(
-                            checked = selectedFilter == index,
-                            label = label,
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    selectedFilter = index
-                                }
-                            }
-                        )
+                        val selected = selectedFilter == index
+                        Surface(
+                            onClick = { selectedFilter = index },
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1473,24 +1491,7 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
 
     var selectedRoomForSchedule by remember { mutableStateOf<String?>(null) }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            UnifiedDetailTopBar(
-                title = "Свободные аудитории",
-                onBack = onBack,
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    IconButton(onClick = { loadRooms(forceRefresh = true) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить", tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            )
-        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
@@ -1501,6 +1502,18 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                UnifiedDetailTopBar(
+                    title = "Свободные аудитории",
+                    onBack = onBack,
+                    trailingContent = {
+                        IconButton(onClick = { loadRooms(forceRefresh = true) }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Обновить", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                )
+            }
+
             if (isShowingCache && cachedTimeLabel != null) {
                 item {
                     Surface(
@@ -1519,14 +1532,56 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
             }
 
             item {
-                val campuses = listOf("sretenka", "voikovskaya")
-                ExpressiveConnectedSingleChoiceGroup(
-                    options = listOf("Сухаревская", "Войковская"),
-                    selectedIndex = if (selectedCampus == "sretenka") 0 else 1,
-                    onOptionSelected = { index ->
-                        selectedCampus = campuses[index]
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val isSretenka = selectedCampus == "sretenka"
+                        Surface(
+                            onClick = { 
+                                haptic.selection()
+                                selectedCampus = "sretenka" 
+                            },
+                            shape = CircleShape,
+                            color = if (isSretenka) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Сухаревская",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSretenka) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSretenka) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        val isVoikovskaya = selectedCampus == "voikovskaya"
+                        Surface(
+                            onClick = { 
+                                haptic.selection()
+                                selectedCampus = "voikovskaya" 
+                            },
+                            shape = CircleShape,
+                            color = if (isVoikovskaya) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Войковская",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isVoikovskaya) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isVoikovskaya) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
-                )
+                }
             }
 
             item {
@@ -1568,14 +1623,19 @@ fun FreeRoomsScreen(onBack: () -> Unit) {
                 ) {
                     availableFloors.forEach { floorLabel ->
                         val isSelected = selectedFloor == floorLabel
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                haptic.selection()
-                                selectedFloor = floorLabel
-                            },
-                            label = { Text(floorLabel) }
-                        )
+                        Surface(
+                            onClick = { selectedFloor = floorLabel },
+                            shape = CircleShape,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Text(
+                                text = floorLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

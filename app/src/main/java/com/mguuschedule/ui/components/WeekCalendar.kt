@@ -2,7 +2,6 @@ package com.mguuschedule.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mguuschedule.ui.theme.AppMotionScheme
@@ -35,7 +35,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeekCalendar(
     selectedDate: LocalDate,
@@ -45,12 +45,14 @@ fun WeekCalendar(
     onShareDayClick: () -> Unit = {},
     onShareDayWithStyle: ((Int) -> Unit)? = null,
     onShareDayAsText: (() -> Unit)? = null,
+    defaultShareStyle: Int = 0,
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showMonthPicker by remember { mutableStateOf(false) }
-    var showShareMenu by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val shareSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val locale = remember { Locale.forLanguageTag("ru") }
     
     val today = remember { LocalDate.now() }
@@ -95,7 +97,7 @@ fun WeekCalendar(
             .fillMaxWidth()
             .padding(bottom = 4.dp)
     ) {
-        // Top Row: Month Picker Button and SplitButtonLayout Share action
+        // Top Row: Month Picker Button, Notification Bell, Share, and Settings
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -119,7 +121,8 @@ fun WeekCalendar(
                 ) {
                     Text(
                         text = displayMonthName,
-                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -132,96 +135,105 @@ fun WeekCalendar(
                 }
             }
 
-            // Right Action Control: Official M3 Expressive SplitButtonLayout for Share
-            val shareChevronRotation by animateFloatAsState(
-                targetValue = if (showShareMenu) 180f else 0f,
-                animationSpec = tween(durationMillis = 200),
-                label = "share_split_chevron"
-            )
-            Box {
-                SplitButtonLayout(
-                    leadingButton = {
-                        SplitButtonDefaults.TonalLeadingButton(
-                            onClick = {
-                                haptic.click()
-                                onShareDayClick()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize)
-                            )
-                            Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(
-                                text = "Поделиться",
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                                maxLines = 1
-                            )
-                        }
+            // Right Action Controls
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Notification Bell with Unread Badge
+                Surface(
+                    onClick = {
+                        haptic.lightTick()
+                        onNotificationHistoryClick()
                     },
-                    trailingButton = {
-                        SplitButtonDefaults.TonalTrailingButton(
-                            checked = showShareMenu,
-                            onCheckedChange = {
-                                haptic.lightTick()
-                                showShareMenu = it
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Варианты отправки расписания",
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (unreadNotificationCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                            contentDescription = "История уведомлений",
+                            tint = if (unreadNotificationCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (unreadNotificationCount > 0) {
+                            Box(
                                 modifier = Modifier
-                                    .size(SplitButtonDefaults.TrailingIconSize)
-                                    .graphicsLayer { rotationZ = shareChevronRotation }
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = 8.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                     }
-                )
-                DropdownMenu(
-                    expanded = showShareMenu,
-                    onDismissRequest = { showShareMenu = false }
+                }
+
+                // Share Day Schedule Button
+                Surface(
+                    onClick = {
+                        haptic.click()
+                        if (onShareDayWithStyle != null || onShareDayAsText != null) {
+                            showShareSheet = true
+                        } else {
+                            onShareDayClick()
+                        }
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("Постер (текущая тема)") },
-                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
-                        onClick = {
-                            showShareMenu = false
-                            haptic.click()
-                            if (onShareDayWithStyle != null) onShareDayWithStyle(0) else onShareDayClick()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Тёмный постер") },
-                        leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
-                        onClick = {
-                            showShareMenu = false
-                            haptic.click()
-                            if (onShareDayWithStyle != null) onShareDayWithStyle(1) else onShareDayClick()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Светлый постер") },
-                        leadingIcon = { Icon(Icons.Rounded.LightMode, contentDescription = null) },
-                        onClick = {
-                            showShareMenu = false
-                            haptic.click()
-                            if (onShareDayWithStyle != null) onShareDayWithStyle(2) else onShareDayClick()
-                        }
-                    )
-                    if (onShareDayAsText != null) {
-                        DropdownMenuItem(
-                            text = { Text("Отправить текстом") },
-                            leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
-                            onClick = {
-                                showShareMenu = false
-                                haptic.click()
-                                onShareDayAsText()
-                            }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Поделиться расписанием дня",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // Settings Button (правее кнопки Поделиться)
+                Surface(
+                    onClick = {
+                        haptic.lightTick()
+                        onSettingsClick()
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Настройки",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
+        }
+
+        if (showShareSheet) {
+            ShareDayBottomSheet(
+                sheetState = shareSheetState,
+                defaultShareStyle = defaultShareStyle,
+                hasStylePicker = onShareDayWithStyle != null,
+                hasTextShare = onShareDayAsText != null,
+                onSelectStyle = { style ->
+                    showShareSheet = false
+                    haptic.click()
+                    if (onShareDayWithStyle != null) onShareDayWithStyle(style) else onShareDayClick()
+                },
+                onSelectText = {
+                    showShareSheet = false
+                    haptic.click()
+                    onShareDayAsText?.invoke()
+                },
+                onDismiss = { showShareSheet = false }
+            )
         }
 
         if (showMonthPicker) {
@@ -441,3 +453,118 @@ fun DayItem(
         )
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShareDayBottomSheet(
+    sheetState: SheetState,
+    defaultShareStyle: Int,
+    hasStylePicker: Boolean,
+    hasTextShare: Boolean,
+    onSelectStyle: (Int) -> Unit,
+    onSelectText: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val styleOptions = listOf(
+        Triple(0, Icons.Rounded.Palette, "Постер (текущая тема)"),
+        Triple(1, Icons.Rounded.DarkMode, "Тёмный постер"),
+        Triple(2, Icons.Rounded.LightMode, "Светлый постер"),
+        Triple(3, Icons.Rounded.Contrast, "Чёрно-белый (минимализм)")
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = "Поделиться расписанием",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+
+            if (hasStylePicker) {
+                styleOptions.forEach { (style, icon, label) ->
+                    ShareDayOptionRow(
+                        icon = icon,
+                        label = label,
+                        isHighlighted = style == defaultShareStyle,
+                        onClick = { onSelectStyle(style) }
+                    )
+                }
+            }
+
+            if (hasTextShare) {
+                ShareDayOptionRow(
+                    icon = Icons.Rounded.Description,
+                    label = "Отправить текстом",
+                    isHighlighted = false,
+                    onClick = onSelectText
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun ShareDayOptionRow(
+    icon: ImageVector,
+    label: String,
+    isHighlighted: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isHighlighted) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (isHighlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val iconTint = if (isHighlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
+                color = contentColor
+            )
+        }
+    }
+}
+

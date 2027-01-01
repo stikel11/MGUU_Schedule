@@ -1,6 +1,7 @@
 package com.mguuschedule.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -30,14 +32,13 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +61,6 @@ import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnboardingScreen(
     groupsUiState: GroupsUiState,
@@ -223,14 +223,52 @@ fun OnboardingContent(
 
             Column(modifier = Modifier.fillMaxSize()) {
                 val levels = listOf(EducationLevel.BACHELOR, EducationLevel.MASTER)
-                com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
-                    options = listOf("Бакалавриат", "Магистратура"),
-                    selectedIndex = if (selectedLevelTab == EducationLevel.BACHELOR) 0 else 1,
-                    onOptionSelected = { index ->
-                        selectedLevelTab = levels[index]
-                    },
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
+                val levelLabels = listOf("Бакалавриат", "Магистратура")
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Row(modifier = Modifier.padding(4.dp)) {
+                        levels.forEachIndexed { index, level ->
+                            val isSelected = selectedLevelTab == level
+                            val bgColor by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "onboarding_level_bg"
+                            )
+                            val textColor by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "onboarding_level_text"
+                            )
+                            Surface(
+                                onClick = {
+                                    haptic.selection()
+                                    selectedLevelTab = level
+                                },
+                                shape = CircleShape,
+                                color = bgColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = levelLabels[index],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = textColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 val filteredGroups = remember(groupsUiState.groups, selectedLevelTab, searchQuery) {
                     groupsUiState.groups
@@ -300,32 +338,34 @@ fun OnboardingContent(
                                     key = { _, group -> group.id },
                                     contentType = { _, _ -> "group" }
                                 ) { index, group ->
-                                    SegmentedListItem(
+                                    Surface(
                                         onClick = {
                                             haptic.success()
                                             onGroupSelected(group)
                                         },
-                                        shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
-                                        colors = ListItemDefaults.segmentedColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                        ),
-                                        leadingContent = {
-                                            Icon(
-                                                Icons.Rounded.Group,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(22.dp),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        },
-                                        content = {
-                                            Text(
-                                                group.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = ExpressiveShapes.segmentedItem(index, groups.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        ListItem(
+                                            headlineContent = {
+                                                Text(
+                                                    group.name,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            },
+                                            leadingContent = {
+                                                Icon(
+                                                    Icons.Rounded.Group,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(22.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            },
+                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                                        )
+                                    }
                                 }
                             }
                         }

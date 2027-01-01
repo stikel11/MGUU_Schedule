@@ -2,7 +2,6 @@ package com.mguuschedule.ui.screens
 
 import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,9 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,21 +26,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mguuschedule.model.ControlPoint
 import com.mguuschedule.model.StudentRating
 import com.mguuschedule.model.SubjectScore
-import com.mguuschedule.ui.components.ExpressiveEmptyState
+import com.mguuschedule.ui.components.CollapsibleScreenTitle
 import com.mguuschedule.ui.components.ExpressiveLoadingIndicator
-import com.mguuschedule.ui.components.LocalBottomNavContentPadding
+import com.mguuschedule.ui.components.PhotosStyleRefreshContainer
+import com.mguuschedule.ui.components.StatusBarBlurOverlay
+import com.mguuschedule.ui.components.StatusBarScrim
+import com.mguuschedule.ui.components.TopScrimProtection
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.util.rememberHapticFeedback
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RatingScreen(
     viewModel: RatingViewModel = viewModel(
@@ -56,28 +54,8 @@ fun RatingScreen(
     val controlPointsMap by viewModel.subjectControlPoints.collectAsState()
     val loadingPointsSet by viewModel.loadingControlPoints.collectAsState()
     val haptic = rememberHapticFeedback()
-    val bottomNavPadding = LocalBottomNavContentPadding.current
 
     val listState = rememberLazyListState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val pullToRefreshState = rememberPullToRefreshState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
-    var wasRefreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(isRefreshing) {
-        if (isRefreshing) {
-            wasRefreshing = true
-        } else if (wasRefreshing) {
-            wasRefreshing = false
-            val msg = viewModel.refreshStatusText
-            if (msg.isNotBlank()) {
-                snackbarHostState.showSnackbar(
-                    message = msg,
-                    duration = SnackbarDuration.Short
-                )
-            }
-        }
-    }
 
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsState()
     LaunchedEffect(scrollToTopTrigger) {
@@ -88,105 +66,61 @@ fun RatingScreen(
 
     var expandedSubjectUrl by remember { mutableStateOf<String?>(null) }
 
-    val ratingSubtitle = remember(uiState, viewModel.selectedYearId, viewModel.selectedSemId) {
-        val success = uiState as? RatingUiState.Success
-        val yearTitle = success?.availableYears?.find { it.id == viewModel.selectedYearId }?.title
-            ?: success?.availableYears?.find { it.isSelected }?.title
-        val semTitle = success?.availableSemesters?.find { it.id == viewModel.selectedSemId }?.title
-            ?: success?.availableSemesters?.find { it.isSelected }?.title
-        listOfNotNull(semTitle, yearTitle).joinToString(" • ").ifBlank {
-            "Балльно-рейтинговая система"
-        }
-    }
-
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            MediumFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = "Рейтинг БРС",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent
+        ) { innerPadding ->
+            PhotosStyleRefreshContainer(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    haptic.gestureThreshold()
+                    viewModel.loadRating(forceRefresh = true)
                 },
-                subtitle = {
-                    Text(
-                        text = ratingSubtitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomNavPadding)
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = {
-                haptic.gestureThreshold()
-                viewModel.loadRating(forceRefresh = true)
-            },
-            state = pullToRefreshState,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullToRefreshState,
-                    isRefreshing = isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = 4.dp,
-                    bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 20.dp,
-                    start = 16.dp,
-                    end = 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                statusText = viewModel.refreshStatusText,
+                isError = viewModel.refreshIsError,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding)
             ) {
-                when (uiState) {
-                    is RatingUiState.Loading -> {
-                        item(key = "rating_loading", contentType = "loading") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 60.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    ExpressiveLoadingIndicator(
-                                        modifier = Modifier.size(48.dp),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(
-                                        text = "Загрузка рейтинга с портала МГУУ...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        bottom = innerPadding.calculateBottomPadding() + 100.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "rating_title", contentType = "title") {
+                        CollapsibleScreenTitle(title = "Рейтинг БРС")
+                    }
+
+                    when (uiState) {
+                        is RatingUiState.Loading -> {
+                            item(key = "rating_loading", contentType = "loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 60.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        ExpressiveLoadingIndicator(
+                                            modifier = Modifier.size(36.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        Text(
+                                            text = "Загрузка рейтинга с портала МГУУ...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
                         is RatingUiState.Error -> {
                             item(key = "rating_error", contentType = "error") {
@@ -364,14 +298,36 @@ fun RatingScreen(
 
                             if (subjects.isEmpty()) {
                                 item(key = "rating_empty", contentType = "empty") {
-                                    ExpressiveEmptyState(
-                                        title = "Нет данных рейтинга",
-                                        subtitle = "За выбранный период данные отсутствуют — выберите другой учебный год или семестр выше",
-                                        polygon = MaterialShapes.Cookie7Sided,
-                                        icon = Icons.Rounded.Info,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(44.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text(
+                                                text = "За выбранный период данные рейтинга отсутствуют",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "Выберите другой учебный год или семестр в кнопках выше",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             } else {
                                 item(key = "rating_subjects_group", contentType = "subjects_group") {
@@ -401,10 +357,14 @@ fun RatingScreen(
                                     }
                                 }
                             }
+                        }
                     }
                 }
             }
         }
+
+        // Переиспользуемая полоса градиента в зоне статус-бара
+        StatusBarBlurOverlay()
     }
 }
 
@@ -417,7 +377,6 @@ fun formatScore(score: Float?): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StudentHeroRatingCard(
     student: StudentRating?,
@@ -426,17 +385,13 @@ fun StudentHeroRatingCard(
 ) {
     var showDropdown by remember { mutableStateOf(false) }
 
-    val totalScore = student?.totalScore ?: 0f
-    val progress = (totalScore / 100f).coerceIn(0f, 1f)
     val totalScoreStr = remember(student?.totalScore) { formatScore(student?.totalScore) }
     val module1Str = remember(student?.module1) { formatScore(student?.module1) }
     val module2Str = remember(student?.module2) { formatScore(student?.module2) }
-    val badgeBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
 
     Surface(
-        shape = ExpressiveShapes.ExtraHeroCard,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = ExpressiveShapes.HeroCard,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -450,7 +405,7 @@ fun StudentHeroRatingCard(
                     Surface(
                         onClick = { if (studentsList.size > 1) showDropdown = true },
                         shape = CircleShape,
-                        color = badgeBg
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -465,7 +420,8 @@ fun StudentHeroRatingCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = student?.zachetka ?: "Зачетка не указана",
-                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             if (studentsList.size > 1) {
@@ -497,65 +453,42 @@ fun StudentHeroRatingCard(
 
                 Surface(
                     shape = CircleShape,
-                    color = badgeBg
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
                         text = "Университет МГУУ",
-                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Общий рейтинг студента",
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f)
-                    )
+            Text(
+                text = "Общий рейтинг студента",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = totalScoreStr,
-                            style = MaterialTheme.typography.displayMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "баллов",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(80.dp)
-                ) {
-                    CircularWavyProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.size(76.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
-                    )
-                    Text(
-                        text = "${(progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelMediumEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = totalScoreStr,
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "баллов",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -579,15 +512,14 @@ fun StudentHeroRatingCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MetricPill(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         shape = ExpressiveShapes.InnerCard,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -595,14 +527,14 @@ fun MetricPill(label: String, value: String, modifier: Modifier = Modifier) {
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMediumEmphasized,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubjectScoreCard(
     subject: SubjectScore,
@@ -616,27 +548,9 @@ fun SubjectScoreCard(
     val module2Str = remember(subject.module2) { formatScore(subject.module2) }
     val totalScoreStr = remember(subject.totalScore) { formatScore(subject.totalScore) }
 
-    val cardBg by animateColorAsState(
-        targetValue = if (isExpanded) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-        animationSpec = AppMotionScheme.defaultEffectsSpec(),
-        label = "subject_card_bg"
-    )
-    val effectiveShape = if (isExpanded) RoundedCornerShape(24.dp) else shape
-    val lowerType = remember(subject.controlType) { subject.controlType.lowercase() }
-    val controlBadgeBg = when {
-        lowerType.contains("экз") -> MaterialTheme.colorScheme.errorContainer
-        lowerType.contains("зач") -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.secondaryContainer
-    }
-    val controlBadgeFg = when {
-        lowerType.contains("экз") -> MaterialTheme.colorScheme.onErrorContainer
-        lowerType.contains("зач") -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onSecondaryContainer
-    }
-
     Surface(
-        shape = effectiveShape,
-        color = cardBg,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick
     ) {
@@ -648,7 +562,9 @@ fun SubjectScoreCard(
             ) {
                 Text(
                     text = subject.title,
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
                     lineHeight = 22.sp,
                     modifier = Modifier.weight(1f)
                 )
@@ -658,12 +574,13 @@ fun SubjectScoreCard(
                 if (subject.controlType.isNotBlank()) {
                     Surface(
                         shape = CircleShape,
-                        color = controlBadgeBg
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
                             text = subject.controlType,
-                            style = MaterialTheme.typography.labelSmallEmphasized,
-                            color = controlBadgeFg,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -708,7 +625,8 @@ fun SubjectScoreCard(
 
                     Text(
                         text = "Контрольные точки",
-                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
 
@@ -746,7 +664,6 @@ fun SubjectScoreCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScoreLabelValue(label: String, value: String, isPrimary: Boolean = false) {
     Column {
@@ -757,11 +674,8 @@ fun ScoreLabelValue(label: String, value: String, isPrimary: Boolean = false) {
         )
         Text(
             text = value,
-            style = if (isPrimary) {
-                MaterialTheme.typography.titleSmallEmphasized
-            } else {
-                MaterialTheme.typography.bodyMediumEmphasized
-            },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isPrimary) FontWeight.ExtraBold else FontWeight.Bold,
             color = if (isPrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )
     }

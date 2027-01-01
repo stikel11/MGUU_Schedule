@@ -39,7 +39,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FeatureTourScreen(
     onFinish: () -> Unit
@@ -185,7 +184,8 @@ fun FeatureTourScreen(
 
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
@@ -438,7 +438,6 @@ private fun LessonCardInteractiveDemo() {
 /**
  * СЛАЙД 2: Живая демонстрация уведомлений
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SmartNotificationsInteractiveDemo() {
     var mode by remember { mutableIntStateOf(0) }
@@ -524,9 +523,12 @@ private fun SmartNotificationsInteractiveDemo() {
 
                     if (currentMode == 2) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        LinearWavyProgressIndicator(
+                        LinearProgressIndicator(
                             progress = { progressAnim.value },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape),
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )

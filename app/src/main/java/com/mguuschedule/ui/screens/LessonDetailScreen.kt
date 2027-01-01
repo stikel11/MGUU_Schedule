@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.horizontalScroll
@@ -51,19 +50,19 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import com.mguuschedule.ui.components.LocalNavAnimatedVisibilityScope
 import com.mguuschedule.ui.components.LocalSharedTransitionScope
 import com.mguuschedule.ui.components.PredictiveBackContainer
+import com.mguuschedule.ui.components.StatusBarBlurOverlay
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.ui.theme.ExpressiveShapes
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
@@ -682,7 +681,6 @@ fun TaskItemRow(
 
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class,
     ExperimentalSharedTransitionApi::class
 )
 @Composable
@@ -770,11 +768,6 @@ fun LessonDetailScreen(
 
     var showNoteDialog by remember { mutableStateOf(false) }
     var showTaskDialog by remember { mutableStateOf(false) }
-    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
-
-    BackHandler(enabled = fabMenuExpanded) {
-        fabMenuExpanded = false
-    }
 
     val typeFormatted = remember(lesson.type) {
         lesson.type.lowercase().replaceFirstChar { it.uppercase() }
@@ -783,37 +776,9 @@ fun LessonDetailScreen(
         com.mguuschedule.util.formatRoomBadge(lesson.room, compact = false)
     }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "Информация о паре",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = {
-                            haptic.click()
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    scrollBehavior = scrollBehavior
-                )
-            },
+            modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background
         ) { padding ->
             Column(
@@ -821,15 +786,30 @@ fun LessonDetailScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(
-                        top = padding.calculateTopPadding() + 8.dp,
-                        bottom = padding.calculateBottomPadding(),
-                        start = 20.dp,
-                        end = 20.dp
-                    )
+                    .padding(horizontal = 20.dp)
             ) {
+                Spacer(modifier = Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = {
+                        haptic.click()
+                        onBack()
+                    }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Информация о паре",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
                 // Lesson Main Card with SharedTransitionLayout bounds
+                val heroShape = ExpressiveShapes.Card
                 val sharedTransitionScope = LocalSharedTransitionScope.current
                 val animatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
                 val heroSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
@@ -837,7 +817,9 @@ fun LessonDetailScreen(
                         Modifier.sharedBounds(
                             sharedContentState = rememberSharedContentState(key = "lesson-card-${lesson.id}"),
                             animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> AppMotionScheme.defaultSpatialSpec() }
+                            boundsTransform = { _, _ -> AppMotionScheme.defaultSpatialSpec() },
+                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
+                            clipInOverlayDuringTransition = OverlayClip(heroShape)
                         )
                     }
                 } else {
@@ -848,7 +830,7 @@ fun LessonDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(heroSharedModifier),
-                    shape = ExpressiveShapes.ExtraHeroCard,
+                    shape = heroShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
@@ -865,7 +847,8 @@ fun LessonDetailScreen(
                             ) {
                                 Text(
                                     text = typeFormatted,
-                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
@@ -873,7 +856,8 @@ fun LessonDetailScreen(
 
                             Text(
                                 text = "${lesson.startTime} – ${lesson.endTime}",
-                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
@@ -883,8 +867,10 @@ fun LessonDetailScreen(
                         // Middle Block: Subject Title
                         Text(
                             text = lesson.title,
-                            style = MaterialTheme.typography.headlineSmallEmphasized,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            lineHeight = 26.sp
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -1322,7 +1308,7 @@ fun LessonDetailScreen(
                                     .fillMaxWidth()
                                     .height(152.dp)
                             ) { index ->
-                                val imageItem = localImageMaterials[index]
+                                val imageItem = localImageMaterials.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
                                 val thumbnail = rememberImageThumbnail(imageItem.uriOrUrl, targetSizePx = 420)
                                 Box(
                                     modifier = Modifier
@@ -1480,74 +1466,11 @@ fun LessonDetailScreen(
                 }
             }
             
-            Spacer(modifier = Modifier.height(96.dp))
+            Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
         }
     }
 
-    FloatingActionButtonMenu(
-        expanded = fabMenuExpanded,
-        button = {
-            ToggleFloatingActionButton(
-                checked = fabMenuExpanded,
-                onCheckedChange = { expanded ->
-                    haptic.click()
-                    fabMenuExpanded = expanded
-                }
-            ) {
-                Icon(
-                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
-                    contentDescription = if (fabMenuExpanded) "Закрыть меню" else "Добавить к паре"
-                )
-            }
-        },
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .navigationBarsPadding()
-            .padding(end = 16.dp, bottom = 16.dp)
-    ) {
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptic.lightTick()
-                fabMenuExpanded = false
-                showNoteDialog = true
-            },
-            text = { Text("Заметка") },
-            icon = { Icon(Icons.AutoMirrored.Rounded.Notes, contentDescription = null) }
-        )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptic.lightTick()
-                fabMenuExpanded = false
-                showTaskDialog = true
-            },
-            text = { Text("Задача") },
-            icon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null) }
-        )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptic.lightTick()
-                fabMenuExpanded = false
-                showUrlDialog = true
-            },
-            text = { Text("Ссылка") },
-            icon = { Icon(Icons.Rounded.Link, contentDescription = null) }
-        )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptic.lightTick()
-                fabMenuExpanded = false
-                filePickerLauncher.launch(
-                    arrayOf(
-                        "application/pdf",
-                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                        "*/*"
-                    )
-                )
-            },
-            text = { Text("Файл") },
-            icon = { Icon(Icons.Rounded.AttachFile, contentDescription = null) }
-        )
-    }
+    StatusBarBlurOverlay()
 
     val bentoTextFieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1796,7 +1719,8 @@ fun LessonDetailScreen(
             ) {
                 Text(
                     text = "Прикрепить ссылку",
-                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 

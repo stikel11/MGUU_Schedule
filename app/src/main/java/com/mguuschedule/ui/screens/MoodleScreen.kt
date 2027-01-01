@@ -22,6 +22,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +51,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -73,8 +75,6 @@ import com.mguuschedule.model.MoodleFileContent
 import com.mguuschedule.model.MoodleGradeItem
 import com.mguuschedule.model.MoodleModule
 import com.mguuschedule.repository.MoodleRepository
-import com.mguuschedule.ui.components.ExpressiveShapeBadge
-import com.mguuschedule.ui.theme.ExpressiveShapes
 import com.mguuschedule.ui.components.PredictiveBackContainer
 import com.mguuschedule.ui.theme.AppMotionScheme
 import com.mguuschedule.util.rememberHapticFeedback
@@ -233,21 +233,57 @@ fun MoodleScreen(
             }
 
             // Переключатель вкладок (Курсы / Задания / Портал)
-            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
-                options = MoodleTab.entries.map { tab ->
-                    val badge = when (tab) {
-                        MoodleTab.COURSES -> if (viewModel.courses.isNotEmpty()) " (${viewModel.courses.size})" else ""
-                        MoodleTab.DEADLINES -> if (viewModel.deadlines.isNotEmpty()) " (${viewModel.deadlines.size})" else ""
-                        MoodleTab.PORTAL -> ""
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    MoodleTab.entries.forEach { tab ->
+                        val selected = viewModel.activeTab == tab
+                        val badge = when (tab) {
+                            MoodleTab.COURSES -> if (viewModel.courses.isNotEmpty()) " (${viewModel.courses.size})" else ""
+                            MoodleTab.DEADLINES -> if (viewModel.deadlines.isNotEmpty()) " (${viewModel.deadlines.size})" else ""
+                            MoodleTab.PORTAL -> ""
+                        }
+                        val bgColor by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "moodle_tab_bg"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "moodle_tab_text"
+                        )
+                        Surface(
+                            onClick = {
+                                haptic.lightTick()
+                                viewModel.selectTab(tab)
+                            },
+                            shape = CircleShape,
+                            color = bgColor,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "${tab.label}$badge",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                    "${tab.label}$badge"
-                },
-                selectedIndex = MoodleTab.entries.indexOf(viewModel.activeTab).coerceAtLeast(0),
-                onOptionSelected = { index ->
-                    viewModel.selectTab(MoodleTab.entries[index])
-                },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+                }
+            }
 
             // Контент активной вкладки с MD3E Fade-Through анимацией
             AnimatedContent(
@@ -431,7 +467,6 @@ fun MoodleScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MoodleAuthScreen(
     isLoggingIn: Boolean,
@@ -486,9 +521,8 @@ private fun MoodleAuthScreen(
             ) {
                 // Hero-карточка СДО МГУУ
                 Surface(
-                    shape = ExpressiveShapes.ExtraHeroCard,
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -496,18 +530,25 @@ private fun MoodleAuthScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        ExpressiveShapeBadge(
-                            polygon = MaterialShapes.SoftBurst,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            icon = Icons.Rounded.School,
-                            iconSize = 28.dp,
-                            modifier = Modifier.size(60.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(56.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.School,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "СДО МГУУ Правительства Москвы",
-                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -809,7 +850,6 @@ private fun MoodleCoursesTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MoodleCourseCard(
     course: MoodleCourse,
@@ -897,13 +937,17 @@ private fun MoodleCourseCard(
                         )
                         Text(
                             text = "${pct.roundToInt()}%",
-                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    LinearWavyProgressIndicator(
+                    LinearProgressIndicator(
                         progress = { clamped },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 }
@@ -1080,6 +1124,7 @@ private fun MoodleCourseDetailScreen(
     onAttachToLesson: (title: String, url: String, fileName: String?, mimeType: String?, sizeBytes: Long?) -> Unit
 ) {
     var selectedSubTab by remember { mutableIntStateOf(0) } // 0 = Материалы, 1 = Оценки
+    val haptic = rememberHapticFeedback()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -1121,15 +1166,56 @@ private fun MoodleCourseDetailScreen(
                 }
             }
 
-            com.mguuschedule.ui.components.ExpressiveConnectedSingleChoiceGroup(
-                options = listOf(
-                    "Материалы (${sections.sumOf { it.modules.size }})",
-                    "Оценки (${grades.size})"
-                ),
-                selectedIndex = selectedSubTab,
-                onOptionSelected = { selectedSubTab = it },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            val subTabs = listOf(
+                "Материалы (${sections.sumOf { it.modules.size }})",
+                "Оценки (${grades.size})"
             )
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    subTabs.forEachIndexed { index, label ->
+                        val isSelected = selectedSubTab == index
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "course_subtab_bg"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "course_subtab_text"
+                        )
+                        Surface(
+                            onClick = {
+                                haptic.lightTick()
+                                selectedSubTab = index
+                            },
+                            shape = CircleShape,
+                            color = bgColor,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
